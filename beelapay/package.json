@@ -1,0 +1,28 @@
+{
+  "name": "beelapay",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Beelapay South Sudan MVP — monorepo (web, api, shared packages). Mobile (Flutter) lives in apps/mobile outside the npm workspace graph.",
+  "workspaces": [
+    "apps/web",
+    "apps/api",
+    "packages/shared",
+    "packages/api-contracts",
+    "packages/financial-core"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=apps/api",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "build:web": "npm run build --workspace=apps/web",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "format": "prettier --write .",
+    "migrate:ledger": "npm run migrate --workspace=packages/financial-core"
+  },
+  "devDependencies": {
+    "prettier": "^3.3.3"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

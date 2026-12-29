@@ -1,0 +1,100 @@
+import axios from 'axios';
+import { describeNetworkError } from './networkError.js';
+
+/**
+ * Single Axios instance for all backend calls, matching the endpoint
+ * catalogue in 03_System_Architecture_Database_API_Integration.md. Every
+ * request gets a client-generated correlation id (the API also accepts and
+ * echoes x-correlation-id — see apps/api/src/middleware/requestContext.js)
+ * so a support ticket can be traced end-to-end.
+ */
+const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000/api/v1';
+
+export const apiClient = axios.create({
+  baseURL,
+  timeout: 15_000,
+});
+
+function generateCorrelationId() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+  return `web-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+let accessToken = null;
+let onUnauthorized = () => {};
+
+export function setAccessToken(token) {
+  accessToken = token;
+}
+
+export function setUnauthorizedHandler(handler) {
+  onUnauthorized = handler;
+}
+
+apiClient.interceptors.request.use((config) => {
+  config.headers['x-correlation-id'] = generateCorrelationId();
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`;
+  }
+  return config;
+});
+
+let refreshPromise = null;
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const original = error.config;
+
+    if (error.response?.status === 401 && !original?._retry) {
+      original._retry = true;
+      try {
+        refreshPromise = refreshPromise || refreshAccessToken();
+        const newAccessToken = await refreshPromise;
+        refreshPromise = null;
+        setAccessToken(newAccessToken);
+        original.headers.Authorization = `Bearer ${newAccessToken}`;
+        return apiClient(original);
+      } catch (refreshError) {
+        refreshPromise = null;
+        onUnauthorized();
+        return Promise.reject(attachFriendlyMessage(refreshError));
+      }
+    }
+
+    return Promise.reject(attachFriendlyMessage(error));
+  },
+);
+
+/**
+ * Classifies every failed request once, here, and tags it with a
+ * `friendlyMessage` (web analogue of the mobile app's
+ * describeNetworkError — see api/networkError.js) so every call site can
+ * show `error.friendlyMessage` in an ErrorState/toast instead of each
+ * screen re-deriving its own wording from `error.response.data`.
+ */
+function attachFriendlyMessage(error) {
+  try {
+    const classified = describeNetworkError(error);
+    error.friendlyMessage = classified.message;
+    error.networkFailureKind = classified.kind;
+    error.isRetryable = classified.isRetryable;
+  } catch {
+    // Classification is a presentation nicety — never let it mask the real error.
+  }
+  return error;
+}
+
+async function refreshAccessToken() {
+  const storedRefreshToken = localStorage.getItem('beelapay.refreshToken');
+  if (!storedRefreshToken) {
+    throw new Error('No refresh token available');
+  }
+  const { data } = await axios.post(`${baseURL}/auth/refresh`, {
+    refreshToken: storedRefreshToken,
+  });
+  localStorage.setItem('beelapay.refreshToken', data.refreshToken);
+  return data.accessToken;
+}
+
+export default apiClient;

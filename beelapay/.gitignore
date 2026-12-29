@@ -1,0 +1,52 @@
+## Dependencies
+node_modules/
+**/node_modules/
+.pnp
+.pnp.js
+
+## Environments — never commit real secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+!**/.env.example
+
+## Build output
+dist/
+build/
+.vite/
+coverage/
+apps/web/dist/
+apps/api/dist/
+
+## Flutter / Dart
+apps/mobile/.dart_tool/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/.packages
+apps/mobile/build/
+apps/mobile/ios/Pods/
+apps/mobile/android/.gradle/
+*.g.dart
+
+## Logs
+*.log
+npm-debug.log*
+logs/
+
+## OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+## Database data volumes (local docker)
+infrastructure/docker/.data/
+
+## Secrets / keys — defense in depth, never rely on .gitignore alone
+*.pem
+*.key
+secrets/
+
+## Private KYC document storage (local dev) — never committed
+apps/api/storage/
