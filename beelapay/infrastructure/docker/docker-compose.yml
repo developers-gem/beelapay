@@ -74,6 +74,7 @@ services:
       JWT_ACCESS_SECRET: local-dev-access-secret-change-me
       JWT_REFRESH_SECRET: local-dev-refresh-secret-change-me
       WEB_APP_ORIGIN: http://localhost:5173
+      WEBSITE_ORIGIN: http://localhost:5174
       # PRODUCTION-READINESS AUDIT FIX: these two have no default in
       # src/config/env.js (z.string().min(16), required) — env.js validates
       # eagerly at boot and calls process.exit(1) if either is missing, so
@@ -83,6 +84,7 @@ services:
       # secrets manager (see documentation/19_Production_Readiness_Operations.md).
       DOCUMENT_SIGNING_SECRET: local-dev-document-signing-secret-change-me
       PAYMENT_PROVIDER_WEBHOOK_SECRET: local-dev-webhook-secret-change-me
+      CARD_ISSUER_WEBHOOK_SECRET: local-dev-card-issuer-secret-change-me
     ports:
       - "4000:4000"
 
@@ -97,6 +99,18 @@ services:
       - api
     ports:
       - "5173:80"
+
+  website:
+    build:
+      context: ../..
+      dockerfile: apps/website/Dockerfile
+      args:
+        VITE_SITE_URL: http://localhost:5174
+        VITE_APP_URL: http://localhost:5173
+        VITE_API_BASE_URL: http://localhost:4000/api/v1
+    restart: unless-stopped
+    ports:
+      - "5174:80"
 
 volumes:
   mongo_data:

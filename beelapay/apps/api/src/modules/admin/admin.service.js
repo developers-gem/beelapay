@@ -1,4 +1,6 @@
 import { User } from '../../models/user.model.js';
+import { RefreshToken } from '../../models/refreshToken.model.js';
+import { ACCOUNT_STATUS } from '../../constants/status.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { recordAudit } from '../../utils/audit.js';
 
@@ -13,6 +15,15 @@ export async function changeAccountStatus({ userId, status, reason, actorId, act
   const before = user.status;
   user.status = status;
   await user.save();
+
+  // Sign the customer out everywhere; access tokens already issued are
+  // refused by requireAuth's live status check.
+  if (status !== ACCOUNT_STATUS.ACTIVE) {
+    await RefreshToken.updateMany(
+      { userId: user.id, revoked: false },
+      { $set: { revoked: true, revokedReason: 'account_status_changed' } },
+    );
+  }
 
   await recordAudit({
     actor: { sub: actorId, roles: actorRoles },

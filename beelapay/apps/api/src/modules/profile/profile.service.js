@@ -10,7 +10,7 @@ import { publicProfile } from '../auth/auth.service.js';
  * management — brief items 10, 11 and 13.
  */
 export async function updateProfile(userId, updates, ctx = {}) {
-  const user = await User.findById(userId);
+  const user = await User.findById(userId).select('+pinHash');
   if (!user) throw ApiError.notFound('User not found');
 
   if (updates.email && updates.email !== user.email) {

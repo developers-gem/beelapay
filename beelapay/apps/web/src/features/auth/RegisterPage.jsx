@@ -70,7 +70,7 @@ export function RegisterPage() {
 
   return (
     <AuthLayout
-      title={stage === 'form' ? 'Create your Beelapay account' : 'Verify your phone'}
+      title={stage === 'form' ? 'Create your BeelaPay account' : 'Verify your phone'}
       footer={
         stage === 'form' ? (
           <p className="text-center text-sm text-ink-500">
@@ -138,7 +138,7 @@ export function RegisterPage() {
           {devCode && (
             <p className="mb-4 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
               Sandbox mode — your code is <span className="font-mono font-semibold">{devCode}</span>.
-              This is never shown outside development/test environments.
+              BeelaPay does not send real SMS yet.
             </p>
           )}
           <form className="flex flex-col gap-4" onSubmit={otpForm.handleSubmit(onVerify)} noValidate>

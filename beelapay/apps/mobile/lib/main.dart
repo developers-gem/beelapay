@@ -73,7 +73,7 @@ class _BeelapayAppState extends ConsumerState<BeelapayApp> with WidgetsBindingOb
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
-      title: 'Beelapay',
+      title: 'BeelaPay',
       debugShowCheckedModeBanner: false,
       theme: BeelapayTheme.light(),
       routerConfig: router,

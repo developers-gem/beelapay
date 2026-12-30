@@ -5,10 +5,10 @@ import { Button } from '../../components/Button.jsx';
 import { DataTable } from '../../components/DataTable.jsx';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { useToast } from '../../components/Toast.jsx';
-import { fetchBeneficiaries, createBeneficiary, removeBeneficiary } from './payments.api.js';
+import { fetchBanks, fetchBeneficiaries, createBeneficiary, removeBeneficiary } from './payments.api.js';
 
 const BENEFICIARY_TYPES = [
-  { value: 'internal', label: 'Another Beelapay customer' },
+  { value: 'internal', label: 'Another BeelaPay customer' },
   { value: 'bank_ssipss', label: 'Bank / SSIPSS' },
   { value: 'mobile_money_momo', label: 'MoMo mobile money' },
   { value: 'mobile_money_mgurush', label: 'mGurush mobile money' },
@@ -26,6 +26,7 @@ export function BeneficiariesPage() {
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
 
   const { data: beneficiaries, isLoading, error, refetch } = useQuery({ queryKey: ['beneficiaries'], queryFn: fetchBeneficiaries });
+  const { data: banks = [] } = useQuery({ queryKey: ['banks'], queryFn: fetchBanks, enabled: form.type === 'bank_ssipss' });
 
   const addBeneficiary = useMutation({
     mutationFn: () =>
@@ -58,7 +59,7 @@ export function BeneficiariesPage() {
   return (
     <AppShell>
       <h1 className="text-2xl font-semibold text-navy-900">Beneficiaries</h1>
-      <p className="mt-1 text-sm text-ink-500">Saved payees for transfers — other Beelapay customers, banks and mobile-money accounts.</p>
+      <p className="mt-1 text-sm text-ink-500">Saved payees for transfers — other BeelaPay customers, banks and mobile-money accounts.</p>
 
       <div className="card mt-6">
         <h2 className="text-lg font-semibold text-navy-900">Saved beneficiaries</h2>
@@ -126,8 +127,11 @@ export function BeneficiariesPage() {
               </label>
               {form.type === 'bank_ssipss' && (
                 <label className="flex flex-col gap-1 text-sm">
-                  <span className="font-medium text-ink-700">Bank code</span>
-                  <input className="input-field" value={form.bankCode} onChange={(e) => setForm((f) => ({ ...f, bankCode: e.target.value }))} required />
+                  <span className="font-medium text-ink-700">Bank</span>
+                  <select className="input-field" value={form.bankCode} onChange={(e) => setForm((f) => ({ ...f, bankCode: e.target.value }))} required>
+                    <option value="">Choose a bank</option>
+                    {banks.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
+                  </select>
                 </label>
               )}
             </>

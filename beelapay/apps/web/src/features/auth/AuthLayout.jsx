@@ -1,4 +1,5 @@
 import React from 'react';
+import logoWhite from '@beelapay/shared/brand/logo-full-white.svg';
 
 const TRUST_POINTS = [
   'Real double-entry ledger, not a spreadsheet pretending to be one',
@@ -18,12 +19,7 @@ export function AuthLayout({ title, subtitle, children, footer }) {
   return (
     <div className="flex min-h-screen flex-col bg-surface-50 lg:flex-row">
       <div className="relative flex shrink-0 flex-col justify-between overflow-hidden bg-hero-navy px-6 py-8 text-white lg:w-[42%] lg:px-12 lg:py-16">
-        <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-gradient-to-br from-emerald-400 to-teal-500 text-sm font-bold text-navy-950">
-            B
-          </span>
-          <span className="text-xl font-semibold tracking-tight">Beelapay</span>
-        </div>
+        <img src={logoWhite} alt="BeelaPay. We Pay 24/7" className="h-20 w-auto self-start lg:h-32" />
 
         <div className="mt-10 hidden lg:block">
           <h2 className="text-3xl font-semibold leading-tight tracking-tight">
@@ -43,7 +39,7 @@ export function AuthLayout({ title, subtitle, children, footer }) {
           </ul>
         </div>
 
-        <p className="hidden text-xs text-white/40 lg:block">© {new Date().getFullYear()} Beelapay Africa</p>
+        <p className="hidden text-xs text-white/40 lg:block">© {new Date().getFullYear()} BeelaPay Africa</p>
       </div>
 
       <div className="flex flex-1 items-center justify-center px-4 py-10 sm:px-6 lg:px-12">

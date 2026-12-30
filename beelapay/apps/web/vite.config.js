@@ -17,8 +17,8 @@ export default defineConfig({
       registerType: 'prompt',
       includeAssets: ['favicon-32x32.png', 'favicon-16x16.png', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Beelapay',
-        short_name: 'Beelapay',
+        name: 'BeelaPay',
+        short_name: 'BeelaPay',
         description: 'Multi-currency family finance for South Sudan.',
         theme_color: '#0B1324',
         background_color: '#0B1324',

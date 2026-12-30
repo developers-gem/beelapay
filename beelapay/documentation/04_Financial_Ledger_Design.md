@@ -22,6 +22,7 @@
 | Merchant liability | `MERCHANT_SETTLEMENT:<merchantId>:<currency>` |
 | Provider/rail suspense | `SUSPENSE:BANK_PAYOUT`, `SUSPENSE:BANK_FUNDING` — holds funds mid-flight to/from external rails |
 | Fee revenue | `REVENUE:FEES:<feeType>` |
+| Interest paid on savings | `EXPENSE:SAVINGS_INTEREST` |
 | FX gain/loss | `FX:GAIN`, `FX:LOSS` |
 | Internal clearing | `CLEARING:MERCHANT_FEE`, `CLEARING:FX_SPREAD` |
 

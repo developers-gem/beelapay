@@ -5,7 +5,7 @@ import { APPROVAL_TYPE, APPROVAL_STATUS } from '../../constants/approvals.js';
 import * as ledgerAdminService from './ledgerAdmin.service.js';
 import * as paymentService from '../payments/payment.service.js';
 import { PAYMENT_STATUS } from '../../constants/payments.js';
-import { WALLET_STATUS } from '../../constants/finance.js';
+import { WALLET_STATUS, WALLET_FROZEN_BY } from '../../constants/finance.js';
 
 /**
  * Maker-checker core (Module M10 Access Control). One generic model
@@ -52,7 +52,14 @@ register(APPROVAL_TYPE.LEDGER_TRANSACTION_REVERSAL, {
   precheck: async (entityId) => {
     await ledgerAdminService.getTransaction(entityId); // throws 404 if it doesn't exist
   },
-  execute: (entityId, payload, ctx) => ledgerAdminService.adminReverseTransaction({ transactionId: entityId, reason: payload.reason }, ctx),
+  execute: async (entityId, payload, ctx) => {
+    const { transaction } = await ledgerAdminService.getTransaction(entityId);
+    const result = await ledgerAdminService.adminReverseTransaction({ transactionId: entityId, reason: payload.reason }, ctx);
+    if (transaction.metadata?.paymentId) {
+      await paymentService.markReversedFromLedger(transaction.metadata.paymentId, entityId, { reason: payload.reason }, ctx);
+    }
+    return result;
+  },
 });
 
 register(APPROVAL_TYPE.PAYMENT_REVERSAL, {
@@ -78,7 +85,9 @@ register(APPROVAL_TYPE.PAYMENT_REFUND, {
 register(APPROVAL_TYPE.WALLET_FREEZE, {
   precheck: async (entityId) => {
     const { wallet } = await ledgerAdminService.inspectWallet(entityId);
-    if (wallet.status !== WALLET_STATUS.ACTIVE) {
+    // A wallet the customer froze themselves can still be put under an admin freeze.
+    const customerFrozen = wallet.status === WALLET_STATUS.FROZEN && wallet.frozenBy === WALLET_FROZEN_BY.CUSTOMER;
+    if (wallet.status !== WALLET_STATUS.ACTIVE && !customerFrozen) {
       throw ApiError.conflict(`Wallet is "${wallet.status}" — only an active wallet can be frozen`);
     }
   },

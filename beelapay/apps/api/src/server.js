@@ -2,19 +2,28 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { connectMongo } from './config/db.js';
 import { createApp } from './app.js';
+import { startScheduler } from './jobs/scheduler.js';
 
 async function main() {
   await connectMongo();
 
+  if (env.NODE_ENV === 'production' && env.SAMPLE_PROVIDER_CHARGES === 'true') {
+    logger.warn('SAMPLE_PROVIDER_CHARGES is on: customers may be charged made-up amounts for bank and mobile-money payouts.');
+  }
+
   const app = createApp();
   const server = app.listen(env.PORT, () => {
-    logger.info(`Beelapay API listening on port ${env.PORT} [${env.NODE_ENV}]`);
+    logger.info(`BeelaPay API listening on port ${env.PORT} [${env.NODE_ENV}]`);
     logger.info(`OpenAPI docs: http://localhost:${env.PORT}/api/docs`);
   });
 
+  const stopScheduler = startScheduler();
+
   const shutdown = (signal) => {
     logger.info(`Received ${signal}, shutting down gracefully...`);
-    server.close(() => {
+    const jobsStopped = stopScheduler();
+    server.close(async () => {
+      await jobsStopped;
       logger.info('HTTP server closed.');
       process.exit(0);
     });

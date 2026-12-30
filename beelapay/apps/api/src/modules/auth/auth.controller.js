@@ -88,7 +88,7 @@ export async function resetPasswordHandler(req, res, next) {
 
 export async function createPinHandler(req, res, next) {
   try {
-    await pinService.createOrUpdatePin(req.user.sub, req.body.pin, { correlationId: req.correlationId });
+    await pinService.setPin(req.user.sub, req.body, { correlationId: req.correlationId });
     res.status(204).send();
   } catch (err) {
     next(err);

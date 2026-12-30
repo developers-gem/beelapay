@@ -6,12 +6,14 @@ import {
   captureHold,
   reverseTransaction,
   refundTransaction,
+  errors as ledgerErrors,
 } from '@beelapay/financial-core';
 import {
   walletAccountCode,
   suspenseBankPayoutAccountCode,
   suspenseMobileMoneyPayoutAccountCode,
   feeRevenueAccountCode,
+  providerChargeAccountCode,
   merchantSettlementAccountCode,
   merchantFeeClearingAccountCode,
 } from '@beelapay/financial-core/src/chartOfAccounts.js';
@@ -27,6 +29,7 @@ import { ApiError } from '../../utils/ApiError.js';
 import { recordAudit } from '../../utils/audit.js';
 import { env } from '../../config/env.js';
 import { assertCurrencyActive } from '../../config/countryConfig.js';
+import { SAMPLE_PROVIDER_CHARGES_MINOR } from '../../config/platformDefaults.js';
 import {
   PAYMENT_TYPE,
   PAYMENT_RAIL,
@@ -35,11 +38,11 @@ import {
   PAYMENT_TERMINAL_STATUSES,
   EXTERNAL_PAYMENT_RAILS,
   COMPLIANCE_SCREENING_STATUS,
-  PAYOUT_DEFAULT_FEE_MINOR,
   MERCHANT_DISCOUNT_RATE_BPS,
   DEAD_LETTER_KIND,
   DEAD_LETTER_STATUS,
   NOTIFICATION_TYPE,
+  BENEFICIARY_TYPE,
 } from '../../constants/payments.js';
 import { WALLET_STATUS, WALLET_OWNER_TYPE } from '../../constants/finance.js';
 import { MERCHANT_STATUS, QR_PAYMENT_REQUEST_STATUS } from '../../constants/merchants.js';
@@ -47,8 +50,10 @@ import * as pinService from '../auth/pin.service.js';
 import * as walletLimits from '../wallet/walletLimits.js';
 import * as familyAuthz from '../family/familyAuthorization.js';
 import * as beneficiaryService from '../beneficiaries/beneficiary.service.js';
+import { assertBankAvailable } from '../settings/settings.service.js';
 import * as notificationService from '../notifications/notification.service.js';
 import { sendTransactionDebitSms, sendTransactionCreditSms, sendPaymentConfirmationSms } from '../../services/sms/smsNotificationService.js';
+import { quoteOneTimeFee, claimOneTimeFee, releaseOneTimeFee, isOwnOrFamilyWallet } from './oneTimeFee.js';
 import { screenPayment } from './complianceScreening.js';
 import { getPaymentProvider, ALL_EXTERNAL_PROVIDER_NAMES } from '../../services/paymentProviders/index.js';
 import { registerCallbackHandler } from '../../services/paymentProviders/callbackDispatcher.js';
@@ -115,7 +120,7 @@ function assertTransition(payment, toStatus) {
   }
 }
 
-function applyTransition(payment, toStatus, { note = null, changedBy = null } = {}) {
+export function applyTransition(payment, toStatus, { note = null, changedBy = null } = {}) {
   assertTransition(payment, toStatus);
   payment.status = toStatus;
   payment.history.push({ status: toStatus, changedAt: new Date(), changedBy, note });
@@ -126,13 +131,33 @@ function generateReceiptNumber() {
   return `BPY-${datePart}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 }
 
+/** Everything that leaves the customer's wallet: the amount, a provider's own charge, and the one-time fee on a first payment. */
+export function totalDebitMinor(payment) {
+  return BigInt(payment.amountMinor) + BigInt(payment.providerChargeMinor || '0') + BigInt(payment.oneTimeFeeMinor || '0');
+}
+
+export function oneTimeFeeLegs(payment) {
+  const feeMinor = BigInt(payment.oneTimeFeeMinor || '0');
+  if (feeMinor === 0n) return [];
+  return [
+    {
+      accountCode: feeRevenueAccountCode('one_time', payment.currency),
+      currency: payment.currency,
+      ownerType: 'internal',
+      direction: 'credit',
+      amountMinorUnits: feeMinor,
+    },
+  ];
+}
+
 export function serializePayment(payment) {
   return {
     id: payment.id,
     type: payment.type,
     rail: payment.rail,
     status: payment.status,
-    sourceWalletId: String(payment.sourceWalletId),
+    sourceWalletId: payment.sourceWalletId ? String(payment.sourceWalletId) : null,
+    cardId: payment.cardId ? String(payment.cardId) : null,
     destinationWalletId: payment.destinationWalletId ? String(payment.destinationWalletId) : null,
     beneficiaryId: payment.beneficiaryId ? String(payment.beneficiaryId) : null,
     merchantId: payment.merchantId ? String(payment.merchantId) : null,
@@ -140,6 +165,9 @@ export function serializePayment(payment) {
     currency: payment.currency,
     amountMinor: payment.amountMinor,
     feeMinor: payment.feeMinor,
+    providerChargeMinor: payment.providerChargeMinor || '0',
+    oneTimeFeeMinor: payment.oneTimeFeeMinor || '0',
+    totalMinor: totalDebitMinor(payment).toString(),
     memo: payment.memo,
     receiptNumber: payment.receiptNumber,
     complianceStatus: payment.complianceStatus,
@@ -183,6 +211,8 @@ async function resolveAndAuthorizeSourceWallet(sourceWalletId, actor) {
     }
   } else if (String(wallet.ownerUserId) !== String(actor.sub)) {
     throw ApiError.forbidden('You do not have access to this wallet');
+  } else if (wallet.ownerType === WALLET_OWNER_TYPE.SAVINGS) {
+    throw ApiError.conflict("Payments can't be made from a child's savings. Move the money to your own wallet first.");
   }
 
   if (wallet.status !== WALLET_STATUS.ACTIVE) {
@@ -250,7 +280,7 @@ async function resolveDestination({ type, sourceWallet, destinationWalletId, ben
       });
       return { rail: PAYMENT_RAIL.INTERNAL, destinationWalletId: destination.id, beneficiaryId, feeMinor: '0' };
     }
-    if (!destinationWalletId) throw ApiError.badRequest('destinationWalletId or beneficiaryId is required for a Beelapay-to-Beelapay transfer');
+    if (!destinationWalletId) throw ApiError.badRequest('destinationWalletId or beneficiaryId is required for a BeelaPay-to-BeelaPay transfer');
     const destination = await Wallet.findById(destinationWalletId);
     if (!destination) throw ApiError.notFound('Destination wallet not found');
     if (destination.currency !== sourceWallet.currency) {
@@ -270,8 +300,15 @@ async function resolveDestination({ type, sourceWallet, destinationWalletId, ben
   if (beneficiary.currency !== sourceWallet.currency) {
     throw ApiError.badRequest('The beneficiary is configured for a different currency than the source wallet');
   }
-  const feeMinor = PAYOUT_DEFAULT_FEE_MINOR[sourceWallet.currency] || '0';
-  return { rail: beneficiary.type, destinationWalletId: null, beneficiaryId, feeMinor };
+  if (beneficiary.type === BENEFICIARY_TYPE.BANK_SSIPSS) await assertBankAvailable(beneficiary.bankCode);
+  const { chargeMinor } = providerCharges(beneficiary.type, await getPaymentProvider(beneficiary.type).getConfig());
+  return {
+    rail: beneficiary.type,
+    destinationWalletId: null,
+    beneficiaryId,
+    feeMinor: '0',
+    providerChargeMinor: chargeMinor[sourceWallet.currency] || '0',
+  };
 }
 
 /**
@@ -288,7 +325,9 @@ export async function initiatePayment(input, ctx) {
   let { amountMinor, currency } = input;
   if (!idempotencyKey) throw ApiError.badRequest('An Idempotency-Key header is required for money-moving requests');
 
-  const existing = await Payment.findOne({ idempotencyKey });
+  // Scoped to the caller: a key is only unique per customer, and must never
+  // surface someone else's payment.
+  const existing = await Payment.findOne({ idempotencyKey, initiatedByUserId: ctx.actor.sub });
   if (existing) return serializePayment(existing);
 
   if (!Object.values(PAYMENT_TYPE).includes(type)) throw ApiError.badRequest(`Unknown payment type "${type}"`);
@@ -334,8 +373,12 @@ export async function initiatePayment(input, ctx) {
     throw ApiError.badRequest('currency must match the source wallet\'s currency');
   }
 
-  const { rail, destinationWalletId: resolvedDestinationWalletId, beneficiaryId: resolvedBeneficiaryId, feeMinor, merchantId } =
+  const { rail, destinationWalletId: resolvedDestinationWalletId, beneficiaryId: resolvedBeneficiaryId, feeMinor, providerChargeMinor = '0', merchantId } =
     await resolveDestination({ type, sourceWallet, destinationWalletId, beneficiaryId, merchantPaymentRequest, amountMinor, actor: ctx.actor });
+
+  const destinationWallet = resolvedDestinationWalletId ? await Wallet.findById(resolvedDestinationWalletId) : null;
+  const staysInFamily = destinationWallet && (await isOwnOrFamilyWallet(destinationWallet, ctx.actor.sub));
+  const oneTimeFeeMinor = staysInFamily ? '0' : await quoteOneTimeFee(ctx.actor.sub, currency);
 
   const payment = await Payment.create({
     initiatedByUserId: ctx.actor.sub,
@@ -349,6 +392,8 @@ export async function initiatePayment(input, ctx) {
     currency,
     amountMinor: String(amountMinor),
     feeMinor,
+    providerChargeMinor,
+    oneTimeFeeMinor,
     memo: memo || null,
     idempotencyKey,
     correlationId: ctx.correlationId,
@@ -412,7 +457,7 @@ export async function confirmPayment(paymentId, { pin }, ctx) {
     currency: sourceWallet.currency,
     dailyLimitMinor,
     monthlyLimitMinor,
-    amountMinorUnits: BigInt(payment.amountMinor) + BigInt(payment.feeMinor),
+    amountMinorUnits: totalDebitMinor(payment),
   });
 
   let beneficiaryLabel = null;
@@ -467,10 +512,36 @@ export async function confirmPayment(paymentId, { pin }, ctx) {
   return serializePayment(payment);
 }
 
-/** Payment execution (functionality item 10). Internal rails settle instantly; external rails place a hold and await a provider callback. */
+/**
+ * Payment execution (functionality item 10). Internal rails settle
+ * instantly; external rails place a hold and await a provider callback.
+ *
+ * A LedgerError (e.g. insufficient funds) means the ledger definitively
+ * refused and rolled back, so the payment is failed before the error is
+ * passed on. Any other error (e.g. a dropped DB connection) leaves the
+ * outcome unknown — the posting may have committed — so the payment is
+ * deliberately not marked failed.
+ */
 async function executePayment(payment, ctx) {
+  // The fee shown before the PIN is the most this payment can add: it is
+  // dropped if another payment has taken it since, and never introduced here.
+  if (BigInt(payment.oneTimeFeeMinor || '0') > 0n && !(await claimOneTimeFee(payment.initiatedByUserId, payment.id))) {
+    payment.oneTimeFeeMinor = '0';
+  }
   applyTransition(payment, PAYMENT_STATUS.PROCESSING, { changedBy: ctx.actor?.sub || null });
   await payment.save();
+  try {
+    await postOrDispatchPayment(payment, ctx);
+  } catch (err) {
+    if (err instanceof ledgerErrors.LedgerError && payment.status === PAYMENT_STATUS.PROCESSING) {
+      const reason = err.code === 'INSUFFICIENT_FUNDS' ? 'Insufficient available funds' : 'The ledger rejected this payment';
+      await failPayment(payment, reason, ctx);
+    }
+    throw err;
+  }
+}
+
+async function postOrDispatchPayment(payment, ctx) {
 
   if (payment.rail === PAYMENT_RAIL.MERCHANT_QR) {
     const netMinor = BigInt(payment.amountMinor) - BigInt(payment.feeMinor);
@@ -481,7 +552,7 @@ async function executePayment(payment, ctx) {
         ownerType: 'customer',
         ownerId: payment.sourceWalletId,
         direction: 'debit',
-        amountMinorUnits: BigInt(payment.amountMinor),
+        amountMinorUnits: totalDebitMinor(payment),
         walletId: payment.sourceWalletId,
         requireSufficientFunds: true,
       },
@@ -493,6 +564,7 @@ async function executePayment(payment, ctx) {
         direction: 'credit',
         amountMinorUnits: netMinor,
       },
+      ...oneTimeFeeLegs(payment),
     ];
     if (BigInt(payment.feeMinor) > 0n) {
       legs.push({
@@ -540,7 +612,7 @@ async function executePayment(payment, ctx) {
           ownerType: 'customer',
           ownerId: payment.sourceWalletId,
           direction: 'debit',
-          amountMinorUnits: BigInt(payment.amountMinor),
+          amountMinorUnits: totalDebitMinor(payment),
           walletId: payment.sourceWalletId,
           requireSufficientFunds: true,
         },
@@ -553,6 +625,7 @@ async function executePayment(payment, ctx) {
           amountMinorUnits: BigInt(payment.amountMinor),
           walletId: payment.destinationWalletId,
         },
+        ...oneTimeFeeLegs(payment),
       ],
     });
     payment.ledgerTransactionId = result.transaction.id;
@@ -560,10 +633,9 @@ async function executePayment(payment, ctx) {
     return;
   }
 
-  // External rail: reserve the funds (amount + fee) with a hold before ever
+  // External rail: reserve the full debit (fee included) with a hold before ever
   // calling the provider, so they cannot be double-spent while awaiting an
   // asynchronous callback.
-  const totalMinor = BigInt(payment.amountMinor) + BigInt(payment.feeMinor);
   const hold = await placeHold({
     accountCode: walletAccountCode(payment.sourceWalletId, payment.currency),
     accountType: 'liability',
@@ -571,7 +643,7 @@ async function executePayment(payment, ctx) {
     ownerType: 'customer',
     ownerId: payment.sourceWalletId,
     walletId: payment.sourceWalletId,
-    amountMinorUnits: totalMinor,
+    amountMinorUnits: totalDebitMinor(payment),
     reason: `payment:${payment.id}`,
     idempotencyKey: `hold-${payment.id}`,
   });
@@ -635,7 +707,7 @@ async function sendSettlementSms(payment) {
       await sendTransactionDebitSms({
         userId: payer.id,
         to: payer.phone,
-        amountMinor: payment.amountMinor,
+        amountMinor: totalDebitMinor(payment).toString(),
         currency: payment.currency,
         balanceMinor: 'see wallet balance',
         correlationId: payment.correlationId,
@@ -672,7 +744,7 @@ async function sendSettlementSms(payment) {
   }
 }
 
-async function settlePayment(payment, ctx) {
+export async function settlePayment(payment, ctx) {
   applyTransition(payment, PAYMENT_STATUS.POSTED, { changedBy: ctx?.actor?.sub || null });
   applyTransition(payment, PAYMENT_STATUS.SETTLED, { changedBy: ctx?.actor?.sub || null });
   payment.receiptNumber = generateReceiptNumber();
@@ -695,10 +767,26 @@ async function settlePayment(payment, ctx) {
   });
 }
 
-async function failPayment(payment, reason, ctx) {
+/** Leaves the one-time fee due again when the payment that carried it did not succeed after all. */
+async function returnOneTimeFee(payment) {
+  if (BigInt(payment.oneTimeFeeMinor || '0') > 0n) await releaseOneTimeFee(payment.initiatedByUserId, payment.id);
+}
+
+/** Frees a merchant payment request whose payment attempt ended without moving money, so the customer can try again. */
+async function releaseMerchantPaymentRequest(payment) {
+  if (!payment.merchantPaymentRequestId) return;
+  const request = await MerchantPaymentRequest.findById(payment.merchantPaymentRequestId);
+  if (!request || request.status !== QR_PAYMENT_REQUEST_STATUS.ACTIVE || String(request.paymentId) !== String(payment.id)) return;
+  request.paymentId = null;
+  await request.save();
+}
+
+export async function failPayment(payment, reason, ctx) {
   applyTransition(payment, PAYMENT_STATUS.FAILED, { note: reason, changedBy: ctx?.actor?.sub || null });
   payment.failureReason = reason;
   await payment.save();
+  await returnOneTimeFee(payment);
+  await releaseMerchantPaymentRequest(payment);
   await notificationService.notify({
     userId: payment.initiatedByUserId,
     type: NOTIFICATION_TYPE.PAYMENT_FAILED,
@@ -724,7 +812,6 @@ function suspenseAccountCodeForRail(rail, currency) {
 /** What happens once an external payout's outcome is known — from a verified provider callback, or from a manual admin decision (functionality item 13/14, and the "manual exception recovery" security requirement). */
 async function applyExternalPayoutOutcome(payment, outcome, { note = null, actor = null } = {}) {
   if (outcome === 'success') {
-    const netMinor = BigInt(payment.amountMinor) - BigInt(payment.feeMinor);
     const legs = [
       {
         accountCode: walletAccountCode(payment.sourceWalletId, payment.currency),
@@ -732,7 +819,7 @@ async function applyExternalPayoutOutcome(payment, outcome, { note = null, actor
         ownerType: 'customer',
         ownerId: payment.sourceWalletId,
         direction: 'debit',
-        amountMinorUnits: BigInt(payment.amountMinor),
+        amountMinorUnits: totalDebitMinor(payment),
         walletId: payment.sourceWalletId,
       },
       {
@@ -740,16 +827,17 @@ async function applyExternalPayoutOutcome(payment, outcome, { note = null, actor
         currency: payment.currency,
         ownerType: 'internal',
         direction: 'credit',
-        amountMinorUnits: netMinor,
+        amountMinorUnits: BigInt(payment.amountMinor),
       },
+      ...oneTimeFeeLegs(payment),
     ];
-    if (BigInt(payment.feeMinor) > 0n) {
+    if (BigInt(payment.providerChargeMinor || '0') > 0n) {
       legs.push({
-        accountCode: feeRevenueAccountCode('payout', payment.currency),
+        accountCode: providerChargeAccountCode(payment.rail, payment.currency),
         currency: payment.currency,
         ownerType: 'internal',
         direction: 'credit',
-        amountMinorUnits: BigInt(payment.feeMinor),
+        amountMinorUnits: BigInt(payment.providerChargeMinor),
       });
     }
 
@@ -869,6 +957,12 @@ export async function listPaymentsForUser(userId, { limit = 50 } = {}) {
   return payments.map(serializePayment);
 }
 
+/** What the customer's next payment to someone else will add, for screens that show the cost before starting it. */
+export async function getOneTimeFee(currency, actor) {
+  assertCurrencyActive(currency);
+  return { currency, amountMinor: await quoteOneTimeFee(actor.sub, currency) };
+}
+
 export async function getReceipt(paymentId, actor) {
   const payment = await loadPaymentOr404(paymentId);
   assertOwnsPayment(payment, actor);
@@ -882,6 +976,9 @@ export async function getReceipt(paymentId, actor) {
     rail: payment.rail,
     amountMinor: payment.amountMinor,
     feeMinor: payment.feeMinor,
+    providerChargeMinor: payment.providerChargeMinor || '0',
+    oneTimeFeeMinor: payment.oneTimeFeeMinor || '0',
+    totalMinor: totalDebitMinor(payment).toString(),
     currency: payment.currency,
     memo: payment.memo,
     settledAt: payment.history.find((h) => h.status === PAYMENT_STATUS.SETTLED)?.changedAt || payment.updatedAt,
@@ -898,6 +995,14 @@ export async function decideComplianceReview(paymentId, { decision, note }, ctx)
   const payment = await loadPaymentOr404(paymentId);
   if (payment.status !== PAYMENT_STATUS.UNDER_REVIEW) {
     throw ApiError.conflict(`Payment is "${payment.status}", not under review`);
+  }
+
+  if (decision === 'approve') {
+    // The wallet may have been frozen while the payment sat in review.
+    const sourceWallet = await Wallet.findById(payment.sourceWalletId);
+    if (sourceWallet?.status !== WALLET_STATUS.ACTIVE) {
+      throw ApiError.conflict(`Source wallet is ${sourceWallet?.status || 'missing'}, not active — this payment can only be rejected`);
+    }
   }
 
   payment.complianceDecidedAt = new Date();
@@ -919,6 +1024,7 @@ export async function decideComplianceReview(paymentId, { decision, note }, ctx)
 
   applyTransition(payment, PAYMENT_STATUS.REJECTED, { note, changedBy: ctx.actor.sub });
   await payment.save();
+  await releaseMerchantPaymentRequest(payment);
   await notificationService.notify({
     userId: payment.initiatedByUserId,
     type: NOTIFICATION_TYPE.PAYMENT_FAILED,
@@ -960,8 +1066,14 @@ export async function adminReversePayment(paymentId, { reason }, ctx) {
     reason,
     initiatedBy: String(ctx.actor.sub),
   });
+  await finishReversal(payment, { reason, reversalTransactionId: result.transaction.id }, ctx);
+  return serializePayment(payment);
+}
+
+async function finishReversal(payment, { reason, reversalTransactionId = null }, ctx) {
   applyTransition(payment, PAYMENT_STATUS.REVERSED, { note: reason, changedBy: ctx.actor.sub });
   await payment.save();
+  await returnOneTimeFee(payment); // the ledger reversal has already paid it back
   await notificationService.notify({
     userId: payment.initiatedByUserId,
     type: NOTIFICATION_TYPE.PAYMENT_REVERSED,
@@ -975,24 +1087,34 @@ export async function adminReversePayment(paymentId, { reason }, ctx) {
     entityType: 'Payment',
     entityId: payment.id,
     correlationId: ctx.correlationId,
-    after: { reversalTransactionId: result.transaction.id, reason },
+    after: { reversalTransactionId, reason },
     ipAddress: ctx.ipAddress,
   });
-  return serializePayment(payment);
+}
+
+/**
+ * Keeps a Payment in step when its underlying ledger transaction is reversed
+ * from the ledger console rather than from the payment itself.
+ */
+export async function markReversedFromLedger(paymentId, ledgerTransactionId, { reason }, ctx) {
+  const payment = await Payment.findById(paymentId);
+  if (!payment || payment.ledgerTransactionId !== ledgerTransactionId || payment.status !== PAYMENT_STATUS.SETTLED) return;
+  await finishReversal(payment, { reason }, ctx);
 }
 
 /**
  * Refund (functionality item 14) for an already-settled payment.
- * financial-core's generic `refundTransaction` only supports a simple
- * two-leg original transaction (see its own `InvalidLegsError` guard) — true
- * for every internal-rail payment, but not for a merchant QR payment, whose
- * original posting has a *third* leg (the retained discount fee) whenever
- * `feeMinor > 0`. For that rail this posts its own explicit reversal
- * instead, splitting the refunded amount back out across the wallet/
+ * financial-core's generic `refundTransaction` splits a refund across the
+ * original credit legs, which covers internal transfers and payouts. A
+ * merchant QR payment is handled explicitly instead, because the merchant's
+ * settlement balance must be funds-checked before it is debited: this
+ * splits the refunded amount back out across the wallet/
  * merchant-settlement/fee-clearing legs it was originally posted across,
  * proportional to the amount being refunded — a full refund gives the whole
  * fee back too; a partial refund gives back a proportional slice, so
  * Beelapay never keeps fee revenue on money it has handed back.
+ * The one-time fee and a provider's own charge are not part of a refund: that
+ * payment did go through. To return them as well, reverse the payment instead.
  */
 export async function adminRefundPayment(paymentId, { amountMinor, reason }, ctx) {
   const payment = await loadPaymentOr404(paymentId);
@@ -1043,6 +1165,7 @@ export async function adminRefundPayment(paymentId, { amountMinor, reason }, ctx
       idempotencyKey: `payment-refund-${payment.id}-${refundAmountMinor}`,
       correlationId: ctx.correlationId,
       initiatedBy: String(ctx.actor.sub),
+      reversesTransactionId: payment.ledgerTransactionId,
       metadata: { paymentId: String(payment.id), merchantId: String(payment.merchantId), reason },
       legs,
     });
@@ -1050,6 +1173,7 @@ export async function adminRefundPayment(paymentId, { amountMinor, reason }, ctx
     result = await refundTransaction({
       transactionId: payment.ledgerTransactionId,
       amountMinorUnits: refundAmountMinor,
+      excludeAccountCodes: [feeRevenueAccountCode('one_time', payment.currency), providerChargeAccountCode(payment.rail, payment.currency)],
       idempotencyKey: `payment-refund-${payment.id}-${refundAmountMinor}`,
       correlationId: ctx.correlationId,
       reason,
@@ -1219,27 +1343,42 @@ export async function adminRecoverDeadLetter(dlqId, { action, note }, ctx) {
 // Integration monitoring dashboard data source: live provider config.
 // ---------------------------------------------------------------------------
 
+/** What staff saved, or the sample charge where they have not saved one yet. */
+function providerCharges(provider, config) {
+  const samples = SAMPLE_PROVIDER_CHARGES_MINOR[provider] || {};
+  const { SSP, USD } = config.chargeMinor || {};
+  return {
+    chargeMinor: { SSP: SSP ?? samples.SSP ?? '0', USD: USD ?? samples.USD ?? '0' },
+    chargeIsSample: { SSP: SSP == null && samples.SSP != null, USD: USD == null && samples.USD != null },
+  };
+}
+
+function serializeProviderConfig(provider, config) {
+  return { provider, mode: config.mode, delayMs: config.delayMs, ...providerCharges(provider, config), updatedAt: config.updatedAt };
+}
+
 export async function adminListProviderConfigs() {
   const providers = [PAYMENT_RAIL.BANK_SSIPSS, PAYMENT_RAIL.MOBILE_MONEY_MOMO, PAYMENT_RAIL.MOBILE_MONEY_MGURUSH];
   const configs = [];
   for (const provider of providers) {
     const adapter = getPaymentProvider(provider);
     const config = await adapter.getConfig();
-    configs.push({ provider, mode: config.mode, delayMs: config.delayMs, updatedAt: config.updatedAt });
+    configs.push(serializeProviderConfig(provider, config));
   }
   return configs;
 }
 
-export async function adminSetProviderConfig(provider, { mode, delayMs }, ctx) {
+export async function adminSetProviderConfig(provider, { mode, delayMs, chargeMinor }, ctx) {
   if (!ALL_EXTERNAL_PROVIDER_NAMES.includes(provider)) {
     throw ApiError.badRequest(`Unknown payment provider "${provider}"`);
   }
   let config = await ProviderConfig.findOne({ provider });
   if (!config) {
-    config = await ProviderConfig.create({ provider, mode, delayMs: delayMs ?? 300, updatedBy: ctx.actor.sub });
+    config = await ProviderConfig.create({ provider, mode, delayMs: delayMs ?? 300, chargeMinor, updatedBy: ctx.actor.sub });
   } else {
     config.mode = mode;
     if (delayMs !== undefined) config.delayMs = delayMs;
+    if (chargeMinor) config.chargeMinor = { SSP: config.chargeMinor?.SSP, USD: config.chargeMinor?.USD, ...chargeMinor };
     config.updatedBy = ctx.actor.sub;
     await config.save();
   }
@@ -1249,9 +1388,9 @@ export async function adminSetProviderConfig(provider, { mode, delayMs }, ctx) {
     entityType: 'ProviderConfig',
     entityId: provider,
     correlationId: ctx.correlationId,
-    after: { mode, delayMs },
+    after: { mode, delayMs, chargeMinor },
   });
-  return { provider, mode: config.mode, delayMs: config.delayMs, updatedAt: config.updatedAt };
+  return serializeProviderConfig(provider, config);
 }
 
 export default {
@@ -1260,6 +1399,7 @@ export default {
   getPayment,
   listPaymentsForUser,
   getReceipt,
+  getOneTimeFee,
   ingestProviderCallback,
   decideComplianceReview,
   adminListPayments,

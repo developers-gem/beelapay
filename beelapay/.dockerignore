@@ -1,0 +1,11 @@
+.git
+.github
+**/node_modules
+**/dist
+**/dist-ssr
+**/.env
+**/.env.local
+**/storage
+**/coverage
+apps/mobile
+documentation

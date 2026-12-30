@@ -13,7 +13,7 @@ import {
   RECONCILIATION_RESOLUTION_TYPE,
   DEFAULT_DATE_TOLERANCE_DAYS,
 } from '../../constants/reconciliation.js';
-import { PAYMENT_STATUS, EXTERNAL_PAYMENT_RAILS } from '../../constants/payments.js';
+import { PAYMENT_STATUS, PAYMENT_TYPE, EXTERNAL_PAYMENT_RAILS } from '../../constants/payments.js';
 import * as ledgerAdminService from '../admin/ledgerAdmin.service.js';
 
 /**
@@ -190,6 +190,12 @@ export async function importStatement({ source, providerName, fileName, csvConte
 // Matching engine
 // ---------------------------------------------------------------------------
 
+/** What the provider's own statement shows: a payout is sent net of Beelapay's fee, which never leaves Beelapay. */
+function amountOnRail(payment) {
+  if (payment.type !== PAYMENT_TYPE.EXTERNAL_PAYOUT) return payment.amountMinor;
+  return (BigInt(payment.amountMinor) - BigInt(payment.feeMinor || '0')).toString();
+}
+
 /**
  * Tries, in priority order: (1) exact provider-reference match, re-checking
  * amount+currency on that same candidate so a reference collision never
@@ -211,14 +217,15 @@ export async function matchRecord(record, { dateToleranceDays = DEFAULT_DATE_TOL
 
   if (candidatesByReference.length === 1) {
     const payment = candidatesByReference[0];
-    const amountOk = payment.amountMinor === record.amountMinor;
+    const railAmountMinor = amountOnRail(payment);
+    const amountOk = railAmountMinor === record.amountMinor;
     const currencyOk = payment.currency === record.currency;
     if (amountOk && currencyOk) {
       return applyMatch(record, payment, RECONCILIATION_MATCH_RULE.EXACT_REFERENCE, 1.0);
     }
     return applyException(
       record,
-      `Reference "${record.externalReference}" matched payment ${payment.id}, but ${!amountOk ? `amount differs (statement ${record.amountMinor} vs ledger ${payment.amountMinor})` : ''}${!amountOk && !currencyOk ? ' and ' : ''}${!currencyOk ? `currency differs (statement ${record.currency} vs ledger ${payment.currency})` : ''}`,
+      `Reference "${record.externalReference}" matched payment ${payment.id}, but ${!amountOk ? `amount differs (statement ${record.amountMinor} vs ledger ${railAmountMinor})` : ''}${!amountOk && !currencyOk ? ' and ' : ''}${!currencyOk ? `currency differs (statement ${record.currency} vs ledger ${payment.currency})` : ''}`,
     );
   }
   if (candidatesByReference.length > 1) {
@@ -227,8 +234,9 @@ export async function matchRecord(record, { dateToleranceDays = DEFAULT_DATE_TOL
 
   // No reference match: fall back to amount + currency + date tolerance.
   const toleranceMs = dateToleranceDays * 86400000;
-  const allExternalSettled = await Payment.find({ status: PAYMENT_STATUS.SETTLED, currency: record.currency, amountMinor: record.amountMinor });
+  const allExternalSettled = await Payment.find({ status: PAYMENT_STATUS.SETTLED, currency: record.currency });
   const candidatesByAmount = allExternalSettled.filter((p) => {
+    if (amountOnRail(p) !== record.amountMinor) return false;
     if (!EXTERNAL_PAYMENT_RAILS.includes(p.rail)) return false;
     if (alreadyMatchedPaymentIds.has(String(p.id))) return false;
     const diff = Math.abs(new Date(p.updatedAt).getTime() - record.valueDate.getTime());

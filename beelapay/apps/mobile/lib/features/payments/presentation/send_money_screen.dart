@@ -143,7 +143,7 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
         });
       }
     } catch (error) {
-      setState(() => _error = 'Incorrect PIN or the payment could not be confirmed.');
+      setState(() => _error = describeNetworkError(error).message);
     }
   }
 
@@ -190,6 +190,10 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                   currency: _pendingPayment!['currency'] as String? ?? '',
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
+                if (paymentCostNote(_pendingPayment!) case final note?) ...[
+                  const SizedBox(height: 8),
+                  Text(note, textAlign: TextAlign.center),
+                ],
                 const SizedBox(height: 8),
                 const Text('Enter your transaction PIN to send this payment.', textAlign: TextAlign.center),
                 const SizedBox(height: 32),

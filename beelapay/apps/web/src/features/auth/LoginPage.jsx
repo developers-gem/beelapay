@@ -30,7 +30,7 @@ export function LoginPage() {
   return (
     <AuthLayout
       title="Welcome back"
-      subtitle="Sign in to your Beelapay account."
+      subtitle="Sign in to your BeelaPay account."
       footer={
         <div className="text-center text-sm">
           <p>
@@ -39,7 +39,7 @@ export function LoginPage() {
             </Link>
           </p>
           <p className="mt-2 text-ink-500">
-            New to Beelapay?{' '}
+            New to BeelaPay?{' '}
             <Link to="/register" className="font-medium text-emerald-600 hover:text-emerald-500">
               Create an account
             </Link>

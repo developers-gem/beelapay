@@ -1,5 +1,5 @@
 import './helpers/testEnv.js';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import { createFakeCollection } from './helpers/fakeCollection.js';
 
@@ -87,6 +87,7 @@ vi.mock('../src/models/kycCase.model.js', () => ({
   },
 }));
 
+const { env } = await import('../src/config/env.js');
 const { createApp } = await import('../src/app.js');
 const app = createApp();
 
@@ -372,5 +373,40 @@ describe('Transaction PIN (brief item 9)', () => {
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ pin: 'abcd' });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('sign-up codes on a demo server (SHOW_SIGNUP_CODES)', () => {
+  const phone = '+211912000777';
+  const signUp = () =>
+    request(app)
+      .post('/api/v1/auth/register')
+      .send({ phone, legalName: 'Nyandeng Deng', residenceCountry: 'SS', password: 'a-long-password' });
+  const cooldown = env.OTP_RESEND_COOLDOWN_SECONDS;
+
+  beforeEach(() => Object.assign(env, { NODE_ENV: 'staging', SHOW_SIGNUP_CODES: 'true', OTP_RESEND_COOLDOWN_SECONDS: 0 }));
+  afterEach(() => Object.assign(env, { NODE_ENV: 'test', SHOW_SIGNUP_CODES: 'false', OTP_RESEND_COOLDOWN_SECONDS: cooldown }));
+
+  it('shows the code to a new customer, and only when the setting is on', async () => {
+    expect((await signUp()).body.devCode).toMatch(/^\d{6}$/);
+    env.SHOW_SIGNUP_CODES = 'false';
+    const again = await request(app).post('/api/v1/auth/otp/request').send({ phone, purpose: 'registration' });
+    expect(again.status).toBe(200);
+    expect(again.body.devCode).toBeUndefined();
+  });
+
+  it('never shows a code that would open an account already in use', async () => {
+    const { body } = await signUp();
+    const verified = await request(app).post('/api/v1/auth/otp/verify').send({ phone, code: body.devCode, purpose: 'registration' });
+    expect(verified.status).toBe(200);
+
+    for (const purpose of ['registration', 'login']) {
+      const res = await request(app).post('/api/v1/auth/otp/request').send({ phone, purpose });
+      expect(res.status, purpose).toBe(200);
+      expect(res.body.devCode, purpose).toBeUndefined();
+    }
+    const forgot = await request(app).post('/api/v1/auth/forgot-password').send({ phone });
+    expect(forgot.status).toBe(200);
+    expect(forgot.body.devCode).toBeUndefined();
   });
 });

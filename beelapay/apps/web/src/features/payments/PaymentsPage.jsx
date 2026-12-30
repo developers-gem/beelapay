@@ -10,10 +10,11 @@ import { SuccessState } from '../../components/States.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { useIdempotencyKey } from '../../hooks/useIdempotencyKey.js';
 import { fetchWallets } from '../wallet/wallet.api.js';
+import { PaymentCostNote, receiptCosts } from './PaymentCostNote.jsx';
 import { fetchBeneficiaries, fetchPayments, initiatePayment, confirmPayment, fetchReceipt } from './payments.api.js';
 
 const BENEFICIARY_TYPES = {
-  internal: 'Another Beelapay customer',
+  internal: 'Another BeelaPay customer',
   bank_ssipss: 'Bank / SSIPSS',
   mobile_money_momo: 'MoMo mobile money',
   mobile_money_mgurush: 'mGurush mobile money',
@@ -21,7 +22,7 @@ const BENEFICIARY_TYPES = {
 
 const PAYMENT_TYPES = [
   { value: 'wallet_transfer', label: 'Between my own wallets' },
-  { value: 'p2p_transfer', label: 'To another Beelapay customer' },
+  { value: 'p2p_transfer', label: 'To another BeelaPay customer' },
   { value: 'external_payout', label: 'External payout (bank / mobile money)' },
 ];
 
@@ -110,7 +111,7 @@ export function PaymentsPage() {
     <AppShell>
       <PageHeader
         title="Transfers"
-        description="Send money between your own wallets, to another Beelapay customer, or out to a bank/mobile-money account."
+        description="Send money between your own wallets, to another BeelaPay customer, or out to a bank/mobile-money account."
       />
 
       {justSettled && (
@@ -282,6 +283,7 @@ export function PaymentsPage() {
             <p className="text-sm font-semibold text-ink-900">
               Confirm {formatCurrency(activePayment.amountMinor, activePayment.currency)} with your transaction PIN
             </p>
+            <PaymentCostNote payment={activePayment} />
             <form
               className="mt-3 flex flex-wrap items-center gap-2"
               onSubmit={(e) => {
@@ -369,7 +371,7 @@ export function PaymentsPage() {
             <p className="font-semibold text-ink-900">Receipt {viewReceipt.data.receiptNumber}</p>
             <p className="mt-1 text-ink-500">
               {formatCurrency(viewReceipt.data.amountMinor, viewReceipt.data.currency)} (fee{' '}
-              {formatCurrency(viewReceipt.data.feeMinor, viewReceipt.data.currency)}) via {viewReceipt.data.rail}
+              {formatCurrency(receiptCosts(viewReceipt.data), viewReceipt.data.currency)}) via {viewReceipt.data.rail}
             </p>
           </div>
         )}

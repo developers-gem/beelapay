@@ -42,6 +42,13 @@ export class TransactionNotFoundError extends LedgerError {
   }
 }
 
+/** The original transaction has already been reversed/refunded, wholly or in part, so this compensation would return more money than was moved. */
+export class AlreadyCompensatedError extends LedgerError {
+  constructor(message = 'This transaction has already been reversed or refunded') {
+    super(message, 'ALREADY_COMPENSATED');
+  }
+}
+
 export default {
   LedgerError,
   InsufficientFundsError,
@@ -50,4 +57,5 @@ export default {
   InvalidLegsError,
   HoldNotFoundError,
   TransactionNotFoundError,
+  AlreadyCompensatedError,
 };

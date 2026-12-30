@@ -61,13 +61,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.account_balance_wallet_rounded, color: Colors.white, size: 64),
+              Image(image: AssetImage('assets/logo-full-white.png'), width: 290, semanticLabel: 'BeelaPay. We Pay 24/7'),
               SizedBox(height: 16),
-              Text(
-                'Beelapay',
-                style: TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.5),
-              ),
-              SizedBox(height: 8),
               Text('Multi-currency family finance', style: TextStyle(color: Colors.white70, fontSize: 14)),
               SizedBox(height: 32),
               SizedBox(

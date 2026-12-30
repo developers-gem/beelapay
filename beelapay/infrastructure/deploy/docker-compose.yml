@@ -1,0 +1,111 @@
+# BeelaPay on one server. See DEPLOY.md.
+name: beelapay
+
+x-api: &api
+  build:
+    context: ../..
+    dockerfile: apps/api/Dockerfile
+  image: beelapay-api
+
+services:
+  mongodb:
+    image: mongo:7
+    restart: unless-stopped
+    volumes: [mongo_data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: beelapay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./setup.sh first}
+      POSTGRES_DB: beelapay_ledger
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U beelapay -d beelapay_ledger"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Brings the ledger database up to date, then stops. Runs before the API every time.
+  migrate:
+    <<: *api
+    command: ["node", "/repo/packages/financial-core/scripts/migrate.js"]
+    environment:
+      LEDGER_DATABASE_URL: postgresql://beelapay:${POSTGRES_PASSWORD}@postgres:5432/beelapay_ledger
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-staging}
+      PORT: 4000
+      LOG_LEVEL: info
+      TRUST_PROXY: 1
+      MONGODB_URI: mongodb://mongodb:27017/beelapay
+      LEDGER_DATABASE_URL: postgresql://beelapay:${POSTGRES_PASSWORD}@postgres:5432/beelapay_ledger
+      WEB_APP_ORIGIN: https://${APP_DOMAIN}
+      WEBSITE_ORIGIN: https://${SITE_DOMAIN}
+      SHOW_SIGNUP_CODES: ${SHOW_SIGNUP_CODES:-false}
+      SAMPLE_PROVIDER_CHARGES: ${SAMPLE_PROVIDER_CHARGES:-true}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      DOCUMENT_SIGNING_SECRET: ${DOCUMENT_SIGNING_SECRET}
+      PAYMENT_PROVIDER_WEBHOOK_SECRET: ${PAYMENT_PROVIDER_WEBHOOK_SECRET}
+      CARD_ISSUER_WEBHOOK_SECRET: ${CARD_ISSUER_WEBHOOK_SECRET}
+    volumes: [documents:/data/documents]
+    ports: ["127.0.0.1:4000:4000"]
+    depends_on:
+      mongodb: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_API_BASE_URL: https://${API_DOMAIN}/api/v1
+    restart: unless-stopped
+    ports: ["127.0.0.1:5173:80"]
+
+  website:
+    build:
+      context: ../..
+      dockerfile: apps/website/Dockerfile
+      args:
+        VITE_SITE_URL: https://${SITE_DOMAIN}
+        VITE_APP_URL: https://${APP_DOMAIN}
+        VITE_API_BASE_URL: https://${API_DOMAIN}/api/v1
+        VITE_LAUNCHED: ${LAUNCHED:-false}
+        VITE_SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+        VITE_SUPPORT_PHONE: ${SUPPORT_PHONE:-}
+    restart: unless-stopped
+    ports: ["127.0.0.1:5174:80"]
+
+  # Gets and renews the HTTPS certificates. Leave it out if nginx already runs on the server.
+  caddy:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+      APP_DOMAIN: ${APP_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [api, web, website]
+
+volumes:
+  mongo_data:
+  postgres_data:
+  documents:
+  caddy_data:

@@ -38,7 +38,17 @@ const paymentSchema = new mongoose.Schema(
     type: { type: String, enum: Object.values(PAYMENT_TYPE), required: true },
     rail: { type: String, enum: Object.values(PAYMENT_RAIL), required: true },
 
-    sourceWalletId: { type: mongoose.Schema.Types.ObjectId, ref: 'Wallet', required: true, index: true },
+    // A business card spends the business's settlement balance, which is not a wallet.
+    sourceWalletId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Wallet',
+      default: null,
+      index: true,
+      required() {
+        return this.type !== PAYMENT_TYPE.CARD_PURCHASE;
+      },
+    },
+    cardId: { type: mongoose.Schema.Types.ObjectId, ref: 'Card', default: null }, // set for card_purchase
     // Set for internal rails (wallet_transfer / p2p to a resolved internal wallet).
     destinationWalletId: { type: mongoose.Schema.Types.ObjectId, ref: 'Wallet', default: null },
     // Set for p2p/external payments made to a saved beneficiary.
@@ -49,16 +59,18 @@ const paymentSchema = new mongoose.Schema(
     merchantPaymentRequestId: { type: mongoose.Schema.Types.ObjectId, ref: 'MerchantPaymentRequest', default: null },
 
     currency: { type: String, uppercase: true, minlength: 3, maxlength: 3, required: true },
-    amountMinor: { type: String, required: true }, // amount the customer's wallet is debited, decimal-minor-units string
-    feeMinor: { type: String, default: '0' },
+    amountMinor: { type: String, required: true }, // decimal-minor-units string
+    feeMinor: { type: String, default: '0' }, // taken out of amountMinor
+    oneTimeFeeMinor: { type: String, default: '0' }, // added on top of amountMinor: first payment only
+    providerChargeMinor: { type: String, default: '0' }, // added on top of amountMinor: the bank's or mobile-money provider's own charge
     memo: { type: String, trim: true, default: null },
 
     status: { type: String, enum: Object.values(PAYMENT_STATUS), default: PAYMENT_STATUS.INITIATED },
     history: { type: [historyEntrySchema], default: [] },
 
-    idempotencyKey: { type: String, required: true, unique: true },
+    idempotencyKey: { type: String, required: true }, // unique per customer — see the compound index below
     correlationId: { type: String, required: true },
-    receiptNumber: { type: String, default: null, unique: true, sparse: true },
+    receiptNumber: { type: String, default: null }, // unique once issued — see the partial index below
 
     pinVerifiedAt: { type: Date, default: null },
 
@@ -81,9 +93,14 @@ const paymentSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+paymentSchema.index({ initiatedByUserId: 1, idempotencyKey: 1 }, { unique: true });
+// Partial, not sparse: a sparse index still includes explicit nulls, which
+// would allow only one receipt-less (i.e. unsettled) payment to exist at a time.
+paymentSchema.index({ receiptNumber: 1 }, { unique: true, partialFilterExpression: { receiptNumber: { $type: 'string' } } });
 paymentSchema.index({ initiatedByUserId: 1, createdAt: -1 });
 paymentSchema.index({ status: 1, updatedAt: 1 });
 paymentSchema.index({ providerRef: 1 });
+paymentSchema.index({ cardId: 1, createdAt: -1 });
 
 export const Payment = mongoose.models.Payment || mongoose.model('Payment', paymentSchema);
 export default Payment;

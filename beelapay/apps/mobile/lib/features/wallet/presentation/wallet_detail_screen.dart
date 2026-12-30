@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/network/network_exception.dart';
 import '../../../core/utils/money_format.dart';
 import '../application/wallet_providers.dart';
 
@@ -26,6 +27,7 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
   final _destinationController = TextEditingController();
   final _amountController = TextEditingController();
   final _memoController = TextEditingController();
+  final _pinController = TextEditingController();
   final _freezeReasonController = TextEditingController();
 
   @override
@@ -39,6 +41,7 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
     _destinationController.dispose();
     _amountController.dispose();
     _memoController.dispose();
+    _pinController.dispose();
     _freezeReasonController.dispose();
     super.dispose();
   }
@@ -88,12 +91,19 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
   Future<void> _transfer() async {
     final amountMajor = double.tryParse(_amountController.text);
     if (amountMajor == null || _destinationController.text.isEmpty) return;
+    final pin = _pinController.text;
+    if (!RegExp(r'^\d{4,6}$').hasMatch(pin)) {
+      setState(() => _message = 'Enter your transaction PIN to send.');
+      return;
+    }
+    _pinController.clear();
     final amountMinor = (amountMajor * 100).round().toString();
     try {
       await ref.read(walletApiProvider).transfer(
             fromWalletId: widget.walletId,
             toWalletId: _destinationController.text.trim(),
             amountMinor: amountMinor,
+            pin: pin,
             idempotencyKey: const Uuid().v4(),
             memo: _memoController.text,
           );
@@ -103,13 +113,9 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
       setState(() => _message = 'Transfer complete.');
       await _load();
     } on Object catch (error) {
-      setState(() => _message = 'Transfer failed: ${_errorMessage(error)}');
+      setState(() => _message = 'Transfer failed: ${describeNetworkError(error).message}');
     }
   }
-
-  String _errorMessage(Object error) => error.toString().contains('DioException')
-      ? 'please check the destination wallet and your balance'
-      : error.toString();
 
   @override
   Widget build(BuildContext context) {
@@ -194,7 +200,9 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
                         ),
                         child: const Text('Freeze'),
                       ),
-                    if (wallet['status'] == 'frozen')
+                    if (wallet['status'] == 'frozen' && wallet['frozenBy'] != 'customer')
+                      const Text('This wallet was frozen by BeelaPay. Please contact support.'),
+                    if (wallet['status'] == 'frozen' && wallet['frozenBy'] == 'customer')
                       FilledButton(onPressed: _unfreeze, child: const Text('Unfreeze')),
                   ],
                 ),
@@ -222,6 +230,13 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
                       controller: _memoController,
                       decoration: const InputDecoration(labelText: 'Memo (optional)'),
                     ),
+                    TextField(
+                      controller: _pinController,
+                      obscureText: true,
+                      maxLength: 6,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Transaction PIN', counterText: ''),
+                    ),
                     const SizedBox(height: 8),
                     FilledButton(
                       onPressed: wallet['status'] == 'active' ? _transfer : null,
@@ -237,7 +252,7 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
             for (final entry in _history)
               ListTile(
                 dense: true,
-                title: Text('${entry['type']}  ${entry['direction'] == 'debit' ? '-' : '+'}'
+                title: Text('${entry['description'] ?? (entry['transactionType'] as String? ?? '').replaceAll('_', ' ')}  ${entry['direction'] == 'debit' ? '-' : '+'}'
                     '${minorToDisplay(entry['amountMinor'] as String?)}'),
                 subtitle: Text((entry['createdAt'] ?? '').toString()),
               ),

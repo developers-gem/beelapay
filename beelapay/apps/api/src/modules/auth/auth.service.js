@@ -69,6 +69,7 @@ export async function register({ phone, legalName, email, residenceCountry, pass
     channel: 'phone',
     destination: phone,
     purpose: 'registration',
+    newAccount: true,
   });
 
   await recordAudit({
@@ -98,12 +99,13 @@ export async function requestOtpForPhone({ phone, purpose }) {
     channel: 'phone',
     destination: phone,
     purpose,
+    newAccount: !user.phoneVerified,
   });
   return result;
 }
 
 export async function verifyOtpAndAuthenticate({ phone, code, purpose, device, requestMeta }, ctx = {}) {
-  const user = await User.findOne({ phone });
+  const user = await User.findOne({ phone }).select('+pinHash'); // publicProfile's hasPin needs it
   if (!user) {
     throw ApiError.badRequest('No account found for this phone number.');
   }
@@ -140,7 +142,7 @@ export async function verifyOtpAndAuthenticate({ phone, code, purpose, device, r
 // ---------------------------------------------------------------------------
 
 export async function login({ phone, password, device, requestMeta }, ctx = {}) {
-  const user = await User.findOne({ phone }).select('+passwordHash');
+  const user = await User.findOne({ phone }).select('+passwordHash +pinHash');
 
   if (!user) {
     throw ApiError.unauthorized('Invalid phone number or password');
@@ -230,6 +232,12 @@ export async function refresh({ refreshToken, requestMeta }, ctx = {}) {
     throw ApiError.unauthorized('Refresh token expired');
   }
 
+  const user = await User.findById(stored.userId);
+  if (user?.status !== ACCOUNT_STATUS.ACTIVE) {
+    await RefreshToken.updateMany({ familyId: stored.familyId }, { $set: { revoked: true, revokedReason: 'account_not_active' } });
+    throw new ApiError(401, 'ACCOUNT_NOT_ACTIVE', 'This account is not active. Please contact support.');
+  }
+
   const newRawToken = crypto.randomBytes(48).toString('hex');
 
   stored.revoked = true;
@@ -247,11 +255,6 @@ export async function refresh({ refreshToken, requestMeta }, ctx = {}) {
     revoked: false,
     expiresAt: new Date(Date.now() + sessionService.msFromDuration(env.JWT_REFRESH_TTL)),
   });
-
-  const user = await User.findById(stored.userId);
-  if (!user) {
-    throw ApiError.unauthorized('User no longer exists');
-  }
 
   const accessToken = sessionService.signAccessToken(user);
 
@@ -330,7 +333,7 @@ export async function resetPassword({ phone, code, newPassword }, ctx = {}) {
 }
 
 export async function getProfile(userId) {
-  const user = await User.findById(userId);
+  const user = await User.findById(userId).select('+pinHash');
   if (!user) {
     throw ApiError.notFound('User not found');
   }

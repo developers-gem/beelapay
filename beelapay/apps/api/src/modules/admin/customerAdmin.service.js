@@ -122,7 +122,7 @@ export async function getDashboardMetrics() {
 // ---------------------------------------------------------------------------
 
 export async function searchCustomers({ q, status, kycStatus, limit = 50 } = {}) {
-  const all = await User.find({});
+  const all = await User.find({}).select('+pinHash');
   let results = all;
   if (q) {
     const needle = String(q).trim().toLowerCase();
@@ -144,7 +144,7 @@ export async function searchCustomers({ q, status, kycStatus, limit = 50 } = {})
 }
 
 export async function getCustomerProfile(userId, actorRoles = []) {
-  const user = await User.findById(userId);
+  const user = await User.findById(userId).select('+pinHash');
   if (!user) throw ApiError.notFound('Customer not found');
   const wallets = await Wallet.find({ ownerUserId: userId });
   const profile = publicProfile(user);

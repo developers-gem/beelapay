@@ -17,7 +17,8 @@ export const registerRequestSchema = z.object({
     .max(20, 'Phone number is too long')
     .regex(/^\+?[0-9]+$/, 'Phone must contain only digits and an optional leading +'),
   legalName: z.string().min(2).max(120),
-  email: z.string().email().optional(),
+  // An empty box on the form means "no email", not a wrong one.
+  email: z.preprocess((v) => (v === '' ? undefined : v), z.string().email().optional()),
   residenceCountry: z.string().length(2, 'Use an ISO 3166-1 alpha-2 country code'),
   password: z
     .string()

@@ -87,6 +87,7 @@ vi.mock('../src/models/wallet.model.js', () => ({
     create: (data) => walletStore.create(data),
   },
 }));
+vi.mock('../src/models/platformSettings.model.js', async () => ({ PlatformSettings: (await import('./helpers/fakeCollection.js')).createFakeCollection() }));
 vi.mock('../src/models/family.model.js', () => ({
   Family: {
     findOne: (filter) => familyStore.findOne(filter),
@@ -186,6 +187,8 @@ beforeEach(async () => {
 });
 
 function tokenForRole(sub, roles) {
+  // requireAuth checks the live account, so staff need a record, not just a token.
+  if (!userStore._store.has(sub)) userStore._store.set(sub, { id: sub, _id: sub, phone: '+0000000000', roles, status: 'active' });
   return jwt.sign({ sub, phone: '+0000000000', roles, status: 'active' }, env.JWT_ACCESS_SECRET, { expiresIn: '15m' });
 }
 
@@ -294,7 +297,7 @@ describe('Beneficiary management', () => {
     const external = await request(app)
       .post('/api/v1/beneficiaries')
       .set('Authorization', `Bearer ${owner.accessToken}`)
-      .send({ type: 'bank_ssipss', label: 'My Bank', accountRef: '00112233', bankCode: 'BOSS001', currency: 'SSP' });
+      .send({ type: 'bank_ssipss', label: 'My Bank', accountRef: '00112233', bankCode: 'KCB', currency: 'SSP' });
     expect(external.status).toBe(201);
 
     const selfAsBeneficiary = await request(app)
@@ -498,7 +501,7 @@ describe('External payouts via mock provider adapters', () => {
     await fundWallet(wallet.id, 'SSP', '10000.00');
     const beneficiaryBody =
       rail === 'bank_ssipss'
-        ? { type: 'bank_ssipss', label: 'My Bank', accountRef: '00112233', bankCode: 'BOSS001', currency: 'SSP' }
+        ? { type: 'bank_ssipss', label: 'My Bank', accountRef: '00112233', bankCode: 'KCB', currency: 'SSP' }
         : { type: rail, label: 'My Mobile Money', accountRef: '+211920000000', currency: 'SSP' };
     const beneficiary = await request(app).post('/api/v1/beneficiaries').set('Authorization', `Bearer ${owner.accessToken}`).send(beneficiaryBody);
     expect(beneficiary.status).toBe(201);
@@ -528,7 +531,7 @@ describe('External payouts via mock provider adapters', () => {
       return payment.status === 'settled' ? payment : null;
     });
     expect(settled.receiptNumber).toBeTruthy();
-    expect(settled.feeMinor).toBe('10000');
+    expect(settled.feeMinor).toBe('0');
   });
 
   it('fails synchronously on a simulated provider rejection, and releases the hold', async () => {

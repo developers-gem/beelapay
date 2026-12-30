@@ -1,33 +1,70 @@
-# iOS platform folder — known gap
+# iPhone app
 
-Everything in this `ios/` folder that is plain text (`Info.plist`, `Podfile`,
-`AppDelegate.swift`, `Runner.entitlements`, the launch-screen storyboard, the
-`Flutter/*.xcconfig` files, and the app icon images) was hand-authored this
-phase and faithfully follows the standard `flutter create` iOS template.
+Runs on iOS 15 and newer, as `africa.beelapay.mobile`. The Xcode project was generated with Flutter 3.50.4.
 
-**What is deliberately missing: `Runner.xcodeproj/project.pbxproj`.**
+Apple only allows iPhone apps to be built on a Mac. **This project was prepared on Linux, so it has not been
+compiled or run yet.** Expect that the first build may need small fixes.
 
-Xcode's project file is a hybrid property-list/binary format with internal
-object references (build phases, file UUIDs, group hierarchies) that Xcode
-itself generates and keeps consistent. It is not meant to be hand-written,
-and there is no toolchain in this environment to generate or validate one
-(see the root README's "Outstanding decisions" and
-`documentation/17_Mobile_App_Implementation.md` for why — in short, no
-Xcode exists on Linux, and this sandbox's network policy blocks installing
-the Flutter/Dart SDK that `flutter create` itself needs to run). Shipping a
-hand-typed `.pbxproj` risked a corrupted or non-functional file that only
-*looked* like a real Xcode project — exactly the "appears functional but
-has no implementation" outcome the brief explicitly asked to avoid.
+## What you need
 
-**To finish this folder** on a Mac with Xcode and the Flutter SDK installed:
+- A Mac with a current version of Xcode from the App Store. Open Xcode once so it finishes installing.
+- [Flutter](https://docs.flutter.dev/get-started/install) 3.50 or newer, and CocoaPods (`brew install cocoapods`).
+- An Apple account. A free one can put the app on your own iPhone for 7 days. TestFlight and the App
+  Store need the Apple Developer Program, which has a yearly fee.
 
-```sh
-cd apps/mobile
-flutter create --platforms=ios .
+`flutter doctor` shows whether anything is missing.
+
+## Try it in the simulator
+
+```bash
+cd apps/mobile && flutter pub get
 ```
 
-This regenerates `Runner.xcodeproj` (and `Runner.xcworkspace`) from the
-`pubspec.yaml` and the files already in this folder, which `flutter create`
-preserves rather than overwrites when they already exist. Then run
-`pod install` inside `ios/` (the `Podfile` above is already correct) and
-open `Runner.xcworkspace` in Xcode to build and run.
+```bash
+open -a Simulator && flutter run --dart-define=API_BASE_URL=https://api.example.com/api/v1
+```
+
+The simulator has no camera, so QR scanning needs a real iPhone.
+
+## Put it on your iPhone
+
+1. Open the project:
+
+   ```bash
+   open ios/Runner.xcworkspace
+   ```
+
+2. Select **Runner**, then **Signing & Capabilities**, and choose your team. With a free account, also change
+   the bundle identifier to something of your own.
+3. Connect the iPhone and turn on Developer Mode under Settings > Privacy & Security.
+4. Run:
+
+   ```bash
+   flutter run --release --dart-define=API_BASE_URL=https://api.example.com/api/v1
+   ```
+
+## Send it to testers or the App Store
+
+1. Create the app in [App Store Connect](https://appstoreconnect.apple.com) with the bundle identifier
+   `africa.beelapay.mobile`.
+2. Build:
+
+   ```bash
+   flutter build ipa --release --dart-define=API_BASE_URL=https://api.example.com/api/v1
+   ```
+
+3. Upload `build/ios/ipa/*.ipa` with Apple's Transporter app, then invite testers under TestFlight.
+
+Raise `version` in `pubspec.yaml` before each upload. Apple expects finance apps to come from the company
+that provides the service, from an organisation account, with its licences, so register the account in the
+client's company name.
+
+## Without a Mac
+
+With the code on GitHub, the **iPhone app** workflow (`.github/workflows/ios.yml`) builds it on one of
+GitHub's Macs, starts it in a simulator and saves a picture. That build is unsigned, so it can't be
+installed on a phone.
+
+## Not set up
+
+Push notifications: they need a Firebase project and an Apple push key.

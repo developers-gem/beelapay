@@ -14,3 +14,7 @@
 
 # local_auth / BiometricPrompt reflection.
 -keep class androidx.biometric.** { *; }
+
+# Flutter's optional deferred-components support refers to Play Core, which
+# this app neither uses nor ships.
+-dontwarn com.google.android.play.core.**

@@ -8,6 +8,7 @@ import { PageHeader } from '../../components/PageHeader.jsx';
 import { Badge } from '../../components/Badge.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { fetchPayments, confirmPayment, fetchReceipt } from './payments.api.js';
+import { receiptCosts } from './PaymentCostNote.jsx';
 
 const STATUSES = ['validated', 'processing', 'settled', 'under_review', 'failed', 'rejected', 'reversed', 'pending'];
 
@@ -111,7 +112,7 @@ export function TransactionHistoryPage() {
                   {p.status === 'settled' &&
                     (receipts[p.id] ? (
                       <span className="text-xs text-ink-500">
-                        Receipt {receipts[p.id].receiptNumber} — fee {formatCurrency(receipts[p.id].feeMinor, receipts[p.id].currency)}
+                        Receipt {receipts[p.id].receiptNumber} — fee {formatCurrency(receiptCosts(receipts[p.id]), receipts[p.id].currency)}
                       </span>
                     ) : (
                       <button className="text-emerald-600" onClick={() => viewReceipt.mutate(p.id)}>

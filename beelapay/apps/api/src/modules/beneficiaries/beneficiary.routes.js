@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { createBeneficiaryRequestSchema } from '@beelapay/api-contracts/schemas';
 import { validate } from '../../middleware/validate.js';
 import { requireAuth } from '../../middleware/auth.js';
+import { listAvailableBanks } from '../settings/settings.service.js';
 import * as beneficiaryService from './beneficiary.service.js';
 
 // Mounted at /api/v1/beneficiaries in app.js — all routes require authentication.
@@ -24,6 +25,15 @@ beneficiaryRouter.get('/', async (req, res, next) => {
   try {
     const beneficiaries = await beneficiaryService.listBeneficiaries(req.user.sub);
     res.status(200).json({ beneficiaries });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** The banks money can be sent to. */
+beneficiaryRouter.get('/banks', async (req, res, next) => {
+  try {
+    res.status(200).json({ banks: await listAvailableBanks() });
   } catch (err) {
     next(err);
   }

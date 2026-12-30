@@ -9,6 +9,7 @@ import {
   InvalidLegsError,
   HoldNotFoundError,
   TransactionNotFoundError,
+  AlreadyCompensatedError,
 } from './errors.js';
 
 /**
@@ -63,6 +64,35 @@ function validateLegsBalance(legs) {
 }
 
 /**
+ * A reversal/refund may never hand back more than the original moved. Runs
+ * inside the posting's own DB transaction with the original row locked, so
+ * it holds no matter which admin route, approver or idempotency key the
+ * request came through, and under concurrent attempts.
+ */
+async function assertNotOverCompensated(client, originalTransactionId, legs) {
+  const original = await repo.lockTransaction(client, originalTransactionId);
+  if (!original) throw new TransactionNotFoundError();
+
+  const originalTotals = new Map();
+  const compensatedTotals = new Map();
+  for (const row of await repo.sumOriginalAndCompensatingEntries(client, originalTransactionId)) {
+    (row.is_original ? originalTotals : compensatedTotals).set(`${row.code}|${row.direction}`, BigInt(row.total));
+  }
+
+  for (const leg of legs) {
+    const key = `${leg.accountCode}|${leg.direction}`;
+    const opposite = `${leg.accountCode}|${leg.direction === 'debit' ? 'credit' : 'debit'}`;
+    const moved = originalTotals.get(opposite);
+    if (moved === undefined) {
+      throw new InvalidLegsError(`Account ${leg.accountCode} was not part of the transaction being reversed`);
+    }
+    const total = (compensatedTotals.get(key) || 0n) + leg.amountMinorUnits;
+    if (total > moved) throw new AlreadyCompensatedError();
+    compensatedTotals.set(key, total);
+  }
+}
+
+/**
  * Core posting primitive. Wraps the whole operation — idempotency check,
  * fund validation, journal insertion, balance-trigger-enforced posting, and
  * wallet-cache updates — in one atomic Postgres transaction with explicit
@@ -78,12 +108,13 @@ export async function postJournal(command) {
     type,
     idempotencyKey,
     correlationId,
-    legs,
     initiatedBy = null,
     externalReference = null,
     reversesTransactionId = null,
     metadata = null,
   } = command;
+  // As text, so two legs on one wallet are recognised as the same wallet.
+  const legs = command.legs?.map((leg) => (leg.walletId ? { ...leg, walletId: String(leg.walletId) } : leg));
 
   if (!idempotencyKey) throw new InvalidLegsError('idempotencyKey is required for every posting');
   if (!correlationId) throw new InvalidLegsError('correlationId is required for every posting');
@@ -121,6 +152,8 @@ export async function postJournal(command) {
       }
       throw err;
     }
+
+    if (reversesTransactionId) await assertNotOverCompensated(client, reversesTransactionId, legs);
 
     // Resolve (creating if necessary) every distinct account referenced, then
     // lock them in a fixed order (ascending account id) to prevent deadlocks
@@ -292,9 +325,12 @@ export async function reverseTransaction({ transactionId, idempotencyKey, correl
  * modeled as its own first-class `type='refund'` transaction (per the
  * brief listing refunds separately from reversals) rather than reusing
  * `reverseTransaction` unconditionally — a refund can be partial, which a
- * pure reversal (always full, same amounts) cannot express.
+ * pure reversal (always full, same amounts) cannot express. `amountMinorUnits`
+ * is measured against the original debit, i.e. what the payer gets back.
+ * Credit legs on `excludeAccountCodes` are left alone: they are neither
+ * refunded nor counted in the refundable total.
  */
-export async function refundTransaction({ transactionId, amountMinorUnits, idempotencyKey, correlationId, reason = null, initiatedBy = null }) {
+export async function refundTransaction({ transactionId, amountMinorUnits, excludeAccountCodes = [], idempotencyKey, correlationId, reason = null, initiatedBy = null }) {
   const pool = getLedgerPool();
   const client = await pool.connect();
   let original;
@@ -310,34 +346,63 @@ export async function refundTransaction({ transactionId, amountMinorUnits, idemp
     client.release();
   }
 
-  if (originalLegs.length !== 2) {
-    throw new InvalidLegsError('refundTransaction only supports simple two-leg original transactions');
+  const originalDebits = originalLegs.filter((entry) => entry.direction === 'debit');
+  const singleCurrency = new Set(originalLegs.map((entry) => entry.currency)).size === 1;
+  if (originalDebits.length !== 1 || !singleCurrency) {
+    throw new InvalidLegsError('refundTransaction only supports single-currency transactions with exactly one debit leg');
   }
 
   const accClient = await pool.connect();
   let legsWithAccounts;
+  let priorRefunds;
   try {
     legsWithAccounts = await Promise.all(
       originalLegs.map(async (entry) => ({ entry, account: await repo.getAccountById(accClient, entry.ledger_account_id) })),
     );
+    priorRefunds = await repo.sumPriorCompensation(accClient, {
+      transactionId,
+      payerAccountId: originalDebits[0].ledger_account_id,
+      idempotencyKey,
+    });
   } finally {
     accClient.release();
   }
 
-  const originalTotal = BigInt(originalLegs[0].amount_minor_units);
+  const excludedEntryIds = new Set(
+    legsWithAccounts.filter(({ entry, account }) => entry.direction === 'credit' && excludeAccountCodes.includes(account.code)).map(({ entry }) => entry.id),
+  );
+  const credits = originalLegs.filter((entry) => entry.direction === 'credit' && !excludedEntryIds.has(entry.id));
+  const originalTotal = credits.reduce((total, entry) => total + BigInt(entry.amount_minor_units), 0n);
   const refundAmount = amountMinorUnits ?? originalTotal;
   if (refundAmount <= 0n || refundAmount > originalTotal) {
     throw new InvalidLegsError(`Refund amount ${refundAmount} must be > 0 and <= original amount ${originalTotal}`);
   }
 
-  const legs = legsWithAccounts.map(({ entry, account }) => ({
+  // Split the refund back across the original credit legs (e.g. a payout's
+  // rail-suspense leg and its fee leg) in proportion to what each received.
+  // Each smaller leg's share is the change in its cumulative rounded-down
+  // total, so successive partial refunds never drift past what it received;
+  // the largest leg takes the remainder, so every posting balances.
+  const largestCredit = credits.reduce((a, b) => (BigInt(b.amount_minor_units) > BigInt(a.amount_minor_units) ? b : a));
+  const refundByEntryId = new Map([[originalDebits[0].id, refundAmount]]);
+  let allocated = 0n;
+  for (const entry of credits) {
+    if (entry === largestCredit) continue;
+    const received = BigInt(entry.amount_minor_units);
+    const share = ((priorRefunds + refundAmount) * received) / originalTotal - (priorRefunds * received) / originalTotal;
+    refundByEntryId.set(entry.id, share);
+    allocated += share;
+  }
+  refundByEntryId.set(largestCredit.id, refundAmount - allocated);
+
+  const legs = legsWithAccounts.filter(({ entry }) => (refundByEntryId.get(entry.id) ?? 0n) > 0n).map(({ entry, account }) => ({
     accountCode: account.code,
     accountType: account.type,
     currency: entry.currency,
     ownerType: account.owner_type,
     ownerId: account.owner_id,
     direction: entry.direction === 'debit' ? 'credit' : 'debit',
-    amountMinorUnits: refundAmount,
+    amountMinorUnits: refundByEntryId.get(entry.id),
     walletId: account.owner_type === 'customer' || account.owner_type === 'merchant' ? account.owner_id : null,
   }));
 
@@ -525,6 +590,28 @@ export async function sumDebitsSince(ledgerAccountId, sinceDate) {
   return repo.sumDirectionSince(pool, ledgerAccountId, 'debit', sinceDate);
 }
 
+/** Everything ever credited to an account by one type of transaction. */
+export async function sumCreditsOfType(ledgerAccountId, type) {
+  return repo.sumCreditsOfType(getLedgerPool(), ledgerAccountId, type);
+}
+
+/** The balance of a liability account (such as a wallet) at the end of each UTC day in [from, to). */
+export async function dailyClosingBalances(ledgerAccountId, from, to) {
+  const net = await repo.netCreditsByDay(getLedgerPool(), ledgerAccountId, from, to);
+  let balance = net.get('before') ?? 0n;
+  const balances = [];
+  for (let day = from.getTime(); day < to.getTime(); day += 86_400_000) {
+    balance += net.get(new Date(day).toISOString().slice(0, 10)) ?? 0n;
+    balances.push(balance);
+  }
+  return balances;
+}
+
+/** True if a posting with this key has already been made. */
+export async function wasPosted(idempotencyKey) {
+  return Boolean(await repo.getTransactionByIdempotencyKey(getLedgerPool(), idempotencyKey));
+}
+
 export async function getAccountByCode(code) {
   const pool = getLedgerPool();
   return repo.getAccountByCode(pool, code);
@@ -567,6 +654,9 @@ export default {
   getTransactionWithEntries,
   listAccountHistory,
   sumDebitsSince,
+  sumCreditsOfType,
+  dailyClosingBalances,
+  wasPosted,
   getAccountByCode,
   getOrCreateAccount,
   reconcileAccount,

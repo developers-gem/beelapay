@@ -25,6 +25,7 @@ export function WalletDetailPage() {
   const [destinationWalletId, setDestinationWalletId] = useState('');
   const [amount, setAmount] = useState('');
   const [memo, setMemo] = useState('');
+  const [pin, setPin] = useState('');
   const [freezeReason, setFreezeReason] = useState('');
 
   const { data: wallet } = useQuery({ queryKey: ['wallet', id], queryFn: () => fetchWallet(id) });
@@ -44,8 +45,9 @@ export function WalletDetailPage() {
   const transfer = useMutation({
     mutationFn: () => {
       const amountMinor = String(Math.round(parseFloat(amount || '0') * 100));
-      return transferFromWallet(id, { destinationWalletId, amountMinor, memo: memo || undefined });
+      return transferFromWallet(id, { destinationWalletId, amountMinor, memo: memo || undefined, pin });
     },
+    onSettled: () => setPin(''),
     onSuccess: () => {
       invalidate();
       setDestinationWalletId('');
@@ -105,7 +107,10 @@ export function WalletDetailPage() {
             </Button>
           </form>
         )}
-        {wallet.status === 'frozen' && (
+        {wallet.status === 'frozen' && wallet.frozenBy !== 'customer' && (
+          <p className="text-sm text-ink-500">This wallet was frozen by BeelaPay. Please contact support.</p>
+        )}
+        {wallet.status === 'frozen' && wallet.frozenBy === 'customer' && (
           <Button variant="secondary" onClick={() => unfreeze.mutate()} loading={unfreeze.isPending}>
             Unfreeze
           </Button>
@@ -115,7 +120,7 @@ export function WalletDetailPage() {
       <div className="section-card mt-8">
         <h2 className="text-lg font-semibold text-navy-900">Send a transfer</h2>
         <p className="mt-1 text-sm text-ink-500">
-          Same-currency transfer to another Beelapay wallet. Cross-currency conversions use the FX page.
+          Same-currency transfer to another BeelaPay wallet. Cross-currency conversions use the FX page.
         </p>
         <form
           className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3"
@@ -148,6 +153,20 @@ export function WalletDetailPage() {
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium text-ink-700">Memo (optional)</span>
             <input className="input-field" value={memo} onChange={(e) => setMemo(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="font-medium text-ink-700">Transaction PIN</span>
+            <input
+              className="input-field"
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              pattern="[0-9]{4,6}"
+              maxLength={6}
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              required
+            />
           </label>
           <div className="sm:col-span-3">
             <Button type="submit" loading={transfer.isPending} disabled={wallet.status !== 'active'}>
@@ -185,7 +204,7 @@ export function WalletDetailPage() {
               {history.map((entry) => (
                 <tr key={entry.id} className="border-t border-ink-100">
                   <td className="py-2">{formatDateTime(entry.createdAt)}</td>
-                  <td className="py-2">{entry.transactionType}</td>
+                  <td className="py-2">{entry.description || entry.transactionType}</td>
                   <td className="py-2 capitalize">{entry.direction}</td>
                   <td className={`figure py-2 text-right font-medium ${entry.direction === 'debit' ? 'text-ink-900' : 'text-emerald-600'}`}>
                     {entry.direction === 'debit' ? '-' : '+'}

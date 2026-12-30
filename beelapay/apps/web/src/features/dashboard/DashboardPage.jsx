@@ -107,7 +107,7 @@ export function DashboardPage() {
           <div className="card sm:col-span-2 lg:col-span-3">
             <EmptyState
               title="No wallets yet"
-              description="Create your first wallet to start sending, receiving and holding money with Beelapay."
+              description="Create your first wallet to start sending, receiving and holding money with BeelaPay."
               action={
                 <Link to="/wallet" className="btn-primary">
                   Create a wallet

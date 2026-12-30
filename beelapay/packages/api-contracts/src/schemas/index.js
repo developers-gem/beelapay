@@ -9,3 +9,6 @@ export * from './family.schema.js';
 export * from './fx.schema.js';
 export * from './payment.schema.js';
 export * from './merchant.schema.js';
+export * from './enquiry.schema.js';
+export * from './card.schema.js';
+export * from './settings.schema.js';

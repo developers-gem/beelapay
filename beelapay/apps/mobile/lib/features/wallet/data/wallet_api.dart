@@ -17,7 +17,7 @@ class WalletApi {
 
   Future<Map<String, dynamic>> getWallet(String id) async {
     final response = await _client.dio.get('/wallets/$id');
-    return response.data['wallet'] as Map<String, dynamic>;
+    return response.data as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> getBalance(String id) async {
@@ -27,7 +27,7 @@ class WalletApi {
 
   Future<List<Map<String, dynamic>>> getHistory(String id) async {
     final response = await _client.dio.get('/wallets/$id/transactions');
-    return List<Map<String, dynamic>>.from(response.data['transactions'] as List);
+    return List<Map<String, dynamic>>.from(response.data['entries'] as List);
   }
 
   Future<Map<String, dynamic>> createWallet({required String currency, String visibility = 'private'}) async {
@@ -35,24 +35,24 @@ class WalletApi {
       'currency': currency,
       'visibility': visibility,
     });
-    return response.data['wallet'] as Map<String, dynamic>;
+    return response.data as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> activateWallet(String id) async {
     final response = await _client.dio.post('/wallets/$id/activate');
-    return response.data['wallet'] as Map<String, dynamic>;
+    return response.data as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> freezeWallet(String id, {String? reason}) async {
     final response = await _client.dio.post('/wallets/$id/freeze', data: {
       if (reason != null) 'reason': reason,
     });
-    return response.data['wallet'] as Map<String, dynamic>;
+    return response.data as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> unfreezeWallet(String id) async {
     final response = await _client.dio.post('/wallets/$id/unfreeze');
-    return response.data['wallet'] as Map<String, dynamic>;
+    return response.data as Map<String, dynamic>;
   }
 
   /// [idempotencyKey] must be stable across retries of the *same* user
@@ -63,14 +63,16 @@ class WalletApi {
     required String fromWalletId,
     required String toWalletId,
     required String amountMinor,
+    required String pin,
     required String idempotencyKey,
     String? memo,
   }) async {
     final response = await _client.dio.post(
       '/wallets/$fromWalletId/transfers',
       data: {
-        'toWalletId': toWalletId,
+        'destinationWalletId': toWalletId,
         'amountMinor': amountMinor,
+        'pin': pin,
         if (memo != null && memo.isNotEmpty) 'memo': memo,
       },
       options: Options(headers: {'Idempotency-Key': idempotencyKey}),

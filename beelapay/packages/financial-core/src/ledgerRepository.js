@@ -10,6 +10,13 @@ import { accountTypeForCode } from './chartOfAccounts.js';
 
 const LIABILITY_LIKE = new Set(['liability', 'revenue', 'equity']);
 
+/**
+ * Ids arrive as strings or as MongoDB ObjectIds. The PostgreSQL driver writes an
+ * object as JSON, quote marks included, which would file the money under a wallet
+ * that doesn't exist. So every id is turned into text before it reaches a query.
+ */
+export const idText = (id) => (id === null || id === undefined ? null : String(id));
+
 /** The normal-balance-side signed delta a journal leg applies to an account's running balance. */
 export function signedDelta(accountType, direction, amountMinorUnits) {
   const amount = typeof amountMinorUnits === 'bigint' ? amountMinorUnits : BigInt(amountMinorUnits);
@@ -29,7 +36,7 @@ export async function getOrCreateAccount(client, { code, type, currency, ownerTy
      VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (code) DO UPDATE SET code = EXCLUDED.code
      RETURNING *`,
-    [code, resolvedType, currency, ownerType, ownerId],
+    [code, resolvedType, currency, ownerType, idText(ownerId)],
   );
   return inserted.rows[0];
 }
@@ -83,7 +90,7 @@ export async function insertTransaction(
        (type, state, idempotency_key, correlation_id, external_reference, reverses_transaction_id, initiated_by, metadata)
      VALUES ($1, 'initiated', $2, $3, $4, $5, $6, $7)
      RETURNING *`,
-    [type, idempotencyKey, correlationId, externalReference, reversesTransactionId, initiatedBy, metadata],
+    [type, idempotencyKey, correlationId, externalReference, reversesTransactionId, idText(initiatedBy), metadata],
   );
   return result.rows[0];
 }
@@ -126,6 +133,43 @@ export async function getTransaction(client, transactionId) {
   return result.rows[0] || null;
 }
 
+/** Locks a transaction row, serializing concurrent reversals/refunds of the same original. */
+export async function lockTransaction(client, transactionId) {
+  const result = await client.query('SELECT * FROM transactions WHERE id = $1 FOR UPDATE', [transactionId]);
+  return result.rows[0] || null;
+}
+
+/** Per account+direction totals of a transaction's own entries, and of every reversal/refund already posted against it. */
+export async function sumOriginalAndCompensatingEntries(client, transactionId) {
+  const result = await client.query(
+    `SELECT la.code, je.direction, (t.id = $1) AS is_original, SUM(je.amount_minor_units) AS total
+     FROM journal_entries je
+     JOIN transactions t ON t.id = je.transaction_id
+     JOIN ledger_accounts la ON la.id = je.ledger_account_id
+     WHERE t.id = $1 OR t.reverses_transaction_id = $1
+     GROUP BY la.code, je.direction, (t.id = $1)`,
+    [transactionId],
+  );
+  return result.rows;
+}
+
+/**
+ * What the payer has already been given back for a transaction. On an
+ * idempotent retry, only counts what preceded the retried refund itself, so
+ * the retry works out exactly the same legs as the first attempt.
+ */
+export async function sumPriorCompensation(client, { transactionId, payerAccountId, idempotencyKey }) {
+  const result = await client.query(
+    `SELECT COALESCE(SUM(je.amount_minor_units), 0) AS total
+     FROM journal_entries je
+     JOIN transactions t ON t.id = je.transaction_id
+     WHERE t.reverses_transaction_id = $1 AND je.ledger_account_id = $2 AND je.direction = 'credit'
+       AND t.created_at < COALESCE((SELECT created_at FROM transactions WHERE idempotency_key = $3), 'infinity')`,
+    [transactionId, payerAccountId, idempotencyKey],
+  );
+  return BigInt(result.rows[0].total);
+}
+
 export async function getTransactionByIdempotencyKey(client, idempotencyKey) {
   const result = await client.query('SELECT * FROM transactions WHERE idempotency_key = $1', [idempotencyKey]);
   return result.rows[0] || null;
@@ -153,7 +197,7 @@ export async function sumDirectionSince(client, ledgerAccountId, direction, sinc
 
 export async function listJournalEntriesForAccount(client, ledgerAccountId, { limit = 50, before = null } = {}) {
   const result = await client.query(
-    `SELECT je.*, t.type AS transaction_type, t.state AS transaction_state, t.correlation_id, t.external_reference
+    `SELECT je.*, t.type AS transaction_type, t.metadata, t.state AS transaction_state, t.correlation_id, t.external_reference
      FROM journal_entries je
      JOIN transactions t ON t.id = je.transaction_id
      WHERE je.ledger_account_id = $1 ${before ? 'AND je.id < $3' : ''}
@@ -162,6 +206,30 @@ export async function listJournalEntriesForAccount(client, ledgerAccountId, { li
     before ? [ledgerAccountId, limit, before] : [ledgerAccountId, limit],
   );
   return result.rows;
+}
+
+/** Total ever credited to an account by one type of transaction, e.g. interest. */
+export async function sumCreditsOfType(client, ledgerAccountId, type) {
+  const result = await client.query(
+    `SELECT COALESCE(SUM(je.amount_minor_units), 0) AS total
+     FROM journal_entries je JOIN transactions t ON t.id = je.transaction_id
+     WHERE je.ledger_account_id = $1 AND je.direction = 'credit' AND t.type = $2`,
+    [ledgerAccountId, type],
+  );
+  return BigInt(result.rows[0].total);
+}
+
+/** Credits minus debits before `from`, and then per UTC day until `to` (exclusive), days without entries left out. */
+export async function netCreditsByDay(client, ledgerAccountId, from, to) {
+  const result = await client.query(
+    `SELECT CASE WHEN created_at < $2 THEN 'before' ELSE to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') END AS day,
+            SUM(CASE direction WHEN 'credit' THEN amount_minor_units ELSE -amount_minor_units END) AS net
+     FROM journal_entries
+     WHERE ledger_account_id = $1 AND created_at < $3
+     GROUP BY 1`,
+    [ledgerAccountId, from, to],
+  );
+  return new Map(result.rows.map((row) => [row.day, BigInt(row.net)]));
 }
 
 /** Recomputes an account's balance from the full journal_entries history — the reconciliation source of truth. */
@@ -197,7 +265,7 @@ export async function upsertWalletBalanceCache(client, { walletId, currency, del
        SET ledger_minor_units = wallet_balances.ledger_minor_units + EXCLUDED.ledger_minor_units,
            available_minor_units = (wallet_balances.ledger_minor_units + EXCLUDED.ledger_minor_units) - wallet_balances.held_minor_units,
            updated_at = now()`,
-    [walletId, currency, deltaMinorUnits.toString()],
+    [idText(walletId), currency, deltaMinorUnits.toString()],
   );
 }
 
@@ -208,17 +276,17 @@ export async function setWalletHeldBalanceCache(client, { walletId, heldMinorUni
            available_minor_units = ledger_minor_units - $2,
            updated_at = now()
      WHERE wallet_id = $1`,
-    [walletId, heldMinorUnits.toString()],
+    [idText(walletId), heldMinorUnits.toString()],
   );
 }
 
 export async function getWalletBalanceCache(client, walletId) {
-  const result = await client.query('SELECT * FROM wallet_balances WHERE wallet_id = $1 FOR UPDATE', [walletId]);
+  const result = await client.query('SELECT * FROM wallet_balances WHERE wallet_id = $1 FOR UPDATE', [idText(walletId)]);
   return result.rows[0] || null;
 }
 
 export async function readWalletBalanceCache(client, walletId) {
-  const result = await client.query('SELECT * FROM wallet_balances WHERE wallet_id = $1', [walletId]);
+  const result = await client.query('SELECT * FROM wallet_balances WHERE wallet_id = $1', [idText(walletId)]);
   return result.rows[0] || null;
 }
 
@@ -279,6 +347,9 @@ export default {
   markTransactionPosted,
   markTransactionState,
   getTransaction,
+  lockTransaction,
+  sumOriginalAndCompensatingEntries,
+  sumPriorCompensation,
   getTransactionByIdempotencyKey,
   listJournalEntriesForTransaction,
   listJournalEntriesForAccount,

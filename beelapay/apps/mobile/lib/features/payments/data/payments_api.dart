@@ -36,6 +36,12 @@ class PaymentsApi {
     return response.data as Map<String, dynamic>;
   }
 
+  /// The banks money can be sent to: `code` and `name`.
+  Future<List<Map<String, dynamic>>> listBanks() async {
+    final response = await _client.dio.get('/beneficiaries/banks');
+    return List<Map<String, dynamic>>.from(response.data['banks'] as List);
+  }
+
   Future<void> removeBeneficiary(String beneficiaryId) async {
     await _client.dio.delete('/beneficiaries/$beneficiaryId');
   }
@@ -87,6 +93,12 @@ class PaymentsApi {
       options: Options(headers: {'Idempotency-Key': idempotencyKey}),
     );
     return response.data as Map<String, dynamic>;
+  }
+
+  /// What the customer's next payment will add in minor units: '0' once the one-time fee has been paid.
+  Future<String> getOneTimeFeeMinor(String currency) async {
+    final response = await _client.dio.get('/payments/one-time-fee', queryParameters: {'currency': currency});
+    return (response.data as Map<String, dynamic>)['amountMinor'] as String;
   }
 
   Future<Map<String, dynamic>> confirmPayment(String paymentId, String pin) async {

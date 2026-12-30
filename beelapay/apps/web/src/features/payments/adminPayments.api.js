@@ -56,7 +56,7 @@ export async function adminFetchProviderConfigs() {
   return data.providers;
 }
 
-export async function adminSetProviderConfig(provider, mode, delayMs) {
-  const { data } = await apiClient.patch(`/admin/payment-providers/${provider}`, { mode, delayMs: delayMs || undefined });
+export async function adminSetProviderConfig(provider, mode, delayMs, chargeMinor) {
+  const { data } = await apiClient.patch(`/admin/payment-providers/${provider}`, { mode, delayMs: delayMs || undefined, chargeMinor });
   return data;
 }

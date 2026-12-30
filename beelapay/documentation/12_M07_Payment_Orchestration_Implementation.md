@@ -128,10 +128,10 @@ This means:
 | 4. Payment initiation | `POST /payments` — validates request-level concerns (wallet ownership, active currency, beneficiary existence) as plain 4xx errors (never a persisted-then-rejected record for a request that was never a real attempt to move money), then creates the `Payment` already past `INITIATED`→`VALIDATED`. Idempotent: a retried request with the same client-supplied `Idempotency-Key` header returns the original payment. |
 | 5. Payment confirmation | `POST /payments/:id/confirm` — the one call that runs PIN → limits → compliance → authorization → execution, in that exact order (see below). |
 | 6. Transaction PIN verification | Reuses `pin.service.js#verifyPin` **as-is** (no new PIN logic) — bcrypt-hashed, its own lockout counters independent of login lockout, confirmed by reading the file before reuse. |
-| 7. Transaction limits | Reuses `walletLimits.js#assertWithinLimits` **as-is** — sums real posted ledger debits since UTC midnight/month-start, never a separately-maintained counter, checked against `amountMinor + feeMinor`. |
+| 7. Transaction limits | Reuses `walletLimits.js#assertWithinLimits` **as-is** — sums real posted ledger debits since UTC midnight/month-start, never a separately-maintained counter, checked against `amountMinor`, the total wallet debit. |
 | 8. Compliance screening | `complianceScreening.js#screenPayment` — explicit, sandbox-only (mirrors the KYC module's own "never a real vendor" instruction): (a) amount ≥ a per-currency large-transaction threshold, or (b) memo/beneficiary-label contains a mock watchlist fragment (`'SANCTIONED TEST ENTITY'`, `'OFAC-SANDBOX-HIT'`) → `UNDER_REVIEW`; everything else is `CLEAR`. **Never auto-rejects** — only a human `compliance`/`admin`/`super_admin` decision (`POST /admin/payments/:id/compliance-decision`) approves or rejects a flagged payment. |
 | 9. Payment authorization | `applyTransition(payment, AUTHORIZED, ...)` once PIN+limits+compliance all pass (or once a flagged payment is approved). |
-| 10. Payment execution | `executePayment` — internal rail: an instant 2-leg `postJournal` (debit source, credit destination), settled immediately. External rail: a **hold** (`placeHold`) for `amount + fee` on the source wallet *before* ever calling the provider (so funds can't be double-spent while awaiting an async callback), then `provider.initiatePayout(...)`; stays `PROCESSING` on acceptance, fails and releases the hold on synchronous rejection/outage. |
+| 10. Payment execution | `executePayment` — internal rail: an instant 2-leg `postJournal` (debit source, credit destination), settled immediately. External rail: a **hold** (`placeHold`) for `amountMinor` (which already includes the fee) on the source wallet *before* ever calling the provider (so funds can't be double-spent while awaiting an async callback), then `provider.initiatePayout(...)`; stays `PROCESSING` on acceptance, fails and releases the hold on synchronous rejection/outage. |
 | 11. Payment status tracking | `GET /payments/:id`, `GET /payments` (mine), `GET /admin/payments` (all, filterable by status) — every transition is recorded in `payment.history[]` with a timestamp, actor and optional note. |
 | 12. Payment receipts | `GET /payments/:id/receipt` — `409` until `SETTLED`; a human-readable `receiptNumber` (`BPY-YYYYMMDD-XXXXXXXX`) is generated exactly once, the moment a payment first reaches `SETTLED`. |
 | 13. Failed transaction handling | `failPayment` — any synchronous provider rejection/outage, or a verified failure callback, transitions to `FAILED` with a `failureReason`, releases any hold, and notifies the customer. |
@@ -139,24 +139,18 @@ This means:
 | 15. Transaction notifications | `notification.service.js#notify` — a deliberately simple **in-app** `Notification` record (title/body/type/paymentId), written at every key lifecycle transition (settled/failed/under_review/refunded/reversed). Explicitly **not** a push-delivery system in this phase — the existing Firebase push abstraction from an earlier mobile phase is a separate, not-yet-wired concern; this is an intentional scope decision, not an oversight. `GET /me/notifications`, `POST /me/notifications/:id/read`. |
 
 **External payout ledger posting** (on a verified success, via `captureHold`):
-debit `WALLET:<source>` for the full `amountMinor`; credit
-`SUSPENSE:BANK_PAYOUT:<currency>` (or `SUSPENSE:MOBILE_MONEY_PAYOUT:<currency>`
-— the one new chart-of-accounts helper this phase added) for
-`amountMinor − feeMinor`; credit `REVENUE:FEES:payout:<currency>` for
-`feeMinor` if nonzero. The three legs balance exactly (`amountMinor` debited
-= `netMinor` + `feeMinor` credited): the customer's wallet is debited
-`amountMinor` in total, and the fee is carved out of the payout proceeds
-rather than charged on top of it — the hold placed before calling the
-provider briefly reserves `amount + fee` (so the pending fee can't be
-spent elsewhere while `PROCESSING`), and is released **in full** on
-capture, which is what makes the net customer debit come out to exactly
-`amountMinor`.
+debit `WALLET:<source>` for `totalMinor`; credit
+`SUSPENSE:BANK_PAYOUT:<currency>` (or `SUSPENSE:MOBILE_MONEY_PAYOUT:<currency>`)
+for `amountMinor`; credit `CLEARING:PROVIDER_CHARGE:<rail>:<currency>` for the
+provider's own charge, if any; credit `REVENUE:FEES:one_time:<currency>` for the
+one-time fee, on a customer's first payment. The provider is told to send the
+full `amountMinor`, and the hold reserves `totalMinor`. See `23_Pricing_and_Card.md`.
 
 ### 2.5 Security requirements → mechanism
 
 | Brief requirement | Implementation |
 |---|---|
-| Idempotency | Payment-level: client `Idempotency-Key` header checked against `Payment.idempotencyKey` (unique) before creating a new record. Ledger-level: reuses financial-core's own idempotency (`payment-${payment.id}` as the `postJournal`/`captureHold` key — financial-core's idempotency mechanism itself is unchanged from M05). |
+| Idempotency | Payment-level: client `Idempotency-Key` header checked against `Payment.idempotencyKey` (unique per customer) before creating a new record. Ledger-level: reuses financial-core's own idempotency (`payment-${payment.id}` as the `postJournal`/`captureHold` key — financial-core's idempotency mechanism itself is unchanged from M05). |
 | Signed webhook verification | `MockProviderBase.sign`/`verifySignature` — HMAC-SHA256 over a deterministically key-sorted JSON payload, keyed by `PAYMENT_PROVIDER_WEBHOOK_SECRET` (new required env var), compared with `crypto.timingSafeEqual`. |
 | Callback replay protection | `ProviderCallback` model — a unique compound index on `(provider, eventId)`; `ingestProviderCallback` checks for an existing record *before* applying a callback, and a second delivery of the same `eventId` is recorded (`duplicateDeliveryCount`) but never reapplied. |
 | Request correlation IDs | `payment.correlationId`, reused consistently across every ledger posting caused by that payment. |

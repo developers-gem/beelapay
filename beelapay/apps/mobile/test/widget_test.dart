@@ -69,7 +69,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('New to Beelapay? Create an account'));
+    await tester.tap(find.text('New to BeelaPay? Create an account'));
     await tester.pumpAndSettle();
 
     expect(find.text('Create your account'), findsOneWidget);

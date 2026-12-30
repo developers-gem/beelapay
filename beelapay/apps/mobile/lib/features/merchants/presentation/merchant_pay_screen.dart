@@ -43,6 +43,7 @@ class _MerchantPayScreenState extends ConsumerState<MerchantPayScreen> {
 
   _Step _step = _Step.scan;
   Map<String, dynamic>? _resolved;
+  String _oneTimeFeeMinor = '0';
   bool _busy = false;
   String? _message;
   Map<String, dynamic>? _settledPayment;
@@ -106,12 +107,14 @@ class _MerchantPayScreenState extends ConsumerState<MerchantPayScreen> {
         setState(() => _message = 'This payment request is "${resolved['status']}" and can no longer be paid.');
         return;
       }
+      final oneTimeFeeMinor = await ref.read(paymentsApiProvider).getOneTimeFeeMinor(resolved['currency'] as String);
       setState(() {
         _resolved = resolved;
+        _oneTimeFeeMinor = oneTimeFeeMinor;
         _step = _Step.confirm;
       });
     } catch (_) {
-      setState(() => _message = 'Could not find that payment request. Check the code and try again.');
+      setState(() => _message = 'Could not open that payment request. Check the code and your connection, then try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -268,6 +271,13 @@ class _MerchantPayScreenState extends ConsumerState<MerchantPayScreen> {
               decoration: const InputDecoration(labelText: 'Transaction PIN'),
             ),
             const SizedBox(height: 16),
+            if (_oneTimeFeeMinor != '0') ...[
+              Text(
+                'This is your first payment, so a one-time fee of ${minorToDisplay(_oneTimeFeeMinor)} '
+                '${resolved['currency']} is added to the amount. You won’t pay this fee again.',
+              ),
+              const SizedBox(height: 16),
+            ],
             FilledButton(onPressed: _busy ? null : _confirmAndPay, child: const Text('Confirm and pay')),
             TextButton(onPressed: _busy ? null : _reset, child: const Text('Cancel')),
           ],

@@ -33,6 +33,10 @@ import { AdminAuditLogsPage } from './features/admin/AdminAuditLogsPage.jsx';
 import { AdminSystemConfigPage } from './features/admin/AdminSystemConfigPage.jsx';
 import { ApprovalsQueuePage } from './features/admin/ApprovalsQueuePage.jsx';
 import { AdminReconciliationPage } from './features/admin/AdminReconciliationPage.jsx';
+import { AdminEnquiriesPage } from './features/admin/AdminEnquiriesPage.jsx';
+import { AdminCardsPage } from './features/admin/AdminCardsPage.jsx';
+import { CardsPage } from './features/cards/CardsPage.jsx';
+import { SavingsPage } from './features/savings/SavingsPage.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
 
 function Protected({ children }) {
@@ -51,6 +55,8 @@ export function App() {
       <Route path="/kyc" element={<Protected><KycPage /></Protected>} />
       <Route path="/wallet" element={<Protected><WalletListPage /></Protected>} />
       <Route path="/wallet/:id" element={<Protected><WalletDetailPage /></Protected>} />
+      <Route path="/cards" element={<Protected><CardsPage /></Protected>} />
+      <Route path="/savings" element={<Protected><SavingsPage /></Protected>} />
       <Route path="/family" element={<Protected><FamilyPage /></Protected>} />
       <Route path="/fx" element={<Protected><FxPage /></Protected>} />
 
@@ -69,12 +75,14 @@ export function App() {
       <Route path="/merchant/settings" element={<Protected><MerchantSettingsPage /></Protected>} />
 
       <Route path="/admin/ledger" element={<Protected><AdminLedgerPage /></Protected>} />
+      <Route path="/admin/cards" element={<Protected><AdminCardsPage /></Protected>} />
       <Route path="/admin/payments" element={<Protected><AdminPaymentsPage /></Protected>} />
       <Route path="/admin/merchants" element={<Protected><AdminMerchantsPage /></Protected>} />
       <Route path="/admin/dashboard" element={<Protected><AdminDashboardPage /></Protected>} />
       <Route path="/admin/customers" element={<Protected><AdminCustomersPage /></Protected>} />
       <Route path="/admin/kyc" element={<Protected><AdminKycPage /></Protected>} />
       <Route path="/admin/risk-alerts" element={<Protected><AdminRiskAlertsPage /></Protected>} />
+      <Route path="/admin/enquiries" element={<Protected><AdminEnquiriesPage /></Protected>} />
       <Route path="/admin/audit-logs" element={<Protected><AdminAuditLogsPage /></Protected>} />
       <Route path="/admin/system-config" element={<Protected><AdminSystemConfigPage /></Protected>} />
       <Route path="/admin/approvals" element={<Protected><ApprovalsQueuePage /></Protected>} />

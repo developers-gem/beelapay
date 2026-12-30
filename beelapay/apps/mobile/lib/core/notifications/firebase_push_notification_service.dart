@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'package:firebase_messaging/firebase_messaging.dart';
+// firebase_messaging exports its own RemoteNotification; ours is the app-facing one.
+import 'package:firebase_messaging/firebase_messaging.dart' hide RemoteNotification;
 import 'push_notification_service.dart';
 
 /// Concrete Firebase Cloud Messaging implementation of

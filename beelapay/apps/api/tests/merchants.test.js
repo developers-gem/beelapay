@@ -82,6 +82,7 @@ vi.mock('../src/models/wallet.model.js', () => ({
     create: (data) => walletStore.create(data),
   },
 }));
+vi.mock('../src/models/platformSettings.model.js', async () => ({ PlatformSettings: (await import('./helpers/fakeCollection.js')).createFakeCollection() }));
 vi.mock('../src/models/family.model.js', () => ({
   Family: {
     findOne: (filter) => familyStore.findOne(filter),
@@ -238,6 +239,8 @@ beforeEach(async () => {
 });
 
 function tokenForRole(sub, roles) {
+  // requireAuth checks the live account, so staff need a record, not just a token.
+  if (!userStore._store.has(sub)) userStore._store.set(sub, { id: sub, _id: sub, phone: '+0000000000', roles, status: 'active' });
   return jwt.sign({ sub, phone: '+0000000000', roles, status: 'active' }, env.JWT_ACCESS_SECRET, { expiresIn: '15m' });
 }
 
@@ -603,6 +606,32 @@ describe('Dynamic QR payment requests, merchant payments, and duplicate-payment 
       .set('Idempotency-Key', randomUUID())
       .send({ type: 'merchant_payment', sourceWalletId: customerWallet.id, merchantPaymentRequestId: paymentRequest.id });
     expect(thirdInitiate.status).toBe(409);
+  });
+
+  it('lets the customer retry a QR payment that failed for insufficient funds', async () => {
+    const owner = await registerAndVerify();
+    const merchant = await registerAndApproveMerchant(owner.accessToken);
+    const paymentRequest = await createOpenPaymentRequest(owner.accessToken, merchant.id, { amountMinor: '250000' });
+    const customer = await registerAndVerify();
+    await setPin(customer.accessToken);
+    const wallet = await createActiveWallet(customer.accessToken);
+
+    const attempt = async () => {
+      const payment = await request(app)
+        .post('/api/v1/payments')
+        .set('Authorization', `Bearer ${customer.accessToken}`)
+        .set('Idempotency-Key', randomUUID())
+        .send({ type: 'merchant_payment', sourceWalletId: wallet.id, merchantPaymentRequestId: paymentRequest.id });
+      expect(payment.status).toBe(201);
+      return request(app)
+        .post(`/api/v1/payments/${payment.body.id}/confirm`)
+        .set('Authorization', `Bearer ${customer.accessToken}`)
+        .send({ pin: '1234' });
+    };
+
+    expect((await attempt()).body.error.code).toBe('INSUFFICIENT_FUNDS');
+    await fundWallet(wallet.id, 'SSP', '5000.00');
+    expect((await attempt()).body.status).toBe('settled');
   });
 
   it('rejects payment against an expired QR request', async () => {

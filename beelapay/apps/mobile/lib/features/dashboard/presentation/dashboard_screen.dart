@@ -106,7 +106,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Beelapay'),
+        title: const Text('BeelaPay'),
         actions: [
           IconButton(
             icon: const Icon(Icons.notifications_none_rounded),
@@ -187,6 +187,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         Expanded(child: _QuickAction(icon: Icons.south_west_rounded, label: 'Receive', onTap: () => context.push('/receive-money'))),
                         const SizedBox(width: 10),
                         Expanded(child: _QuickAction(icon: Icons.qr_code_scanner_rounded, label: 'Scan', onTap: () => context.push('/scan'))),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(child: _QuickAction(icon: Icons.credit_card_rounded, label: 'Cards', onTap: () => context.push('/cards'))),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _QuickAction(icon: Icons.savings_outlined, label: 'Savings for a child', onTap: () => context.push('/savings')),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 24),

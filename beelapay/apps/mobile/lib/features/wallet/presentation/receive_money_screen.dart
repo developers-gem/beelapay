@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../../core/theme/beelapay_theme.dart';
 import '../../../core/widgets/beelapay_widgets.dart';
-import '../../../core/network/network_exception.dart';
 import '../application/wallet_providers.dart';
 
 /// Screen 14 — Receive money. Shows a real, scannable identifier for one

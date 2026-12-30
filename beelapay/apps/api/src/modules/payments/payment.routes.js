@@ -29,6 +29,14 @@ paymentRouter.get('/', async (req, res, next) => {
   }
 });
 
+paymentRouter.get('/one-time-fee', async (req, res, next) => {
+  try {
+    res.status(200).json(await paymentService.getOneTimeFee(String(req.query.currency || ''), req.user));
+  } catch (err) {
+    next(err);
+  }
+});
+
 paymentRouter.get('/:id', async (req, res, next) => {
   try {
     const payment = await paymentService.getPayment(req.params.id, req.user);

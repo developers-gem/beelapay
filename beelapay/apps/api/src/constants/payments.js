@@ -13,9 +13,10 @@
 /** How the money actually moves. */
 export const PAYMENT_TYPE = Object.freeze({
   WALLET_TRANSFER: 'wallet_transfer', // between two of the same customer's own wallets (same currency)
-  P2P_TRANSFER: 'p2p_transfer', // Beelapay-to-Beelapay — a different customer's wallet, directly or via a saved beneficiary
+  P2P_TRANSFER: 'p2p_transfer', // BeelaPay-to-BeelaPay — a different customer's wallet, directly or via a saved beneficiary
   EXTERNAL_PAYOUT: 'external_payout', // out to a bank/SSIPSS account or a mobile-money account via a provider adapter
   MERCHANT_PAYMENT: 'merchant_payment', // M08: a customer paying a merchant, via a dynamic QR payment request or a merchant short-code entered on USSD
+  CARD_PURCHASE: 'card_purchase', // a BeelaPay Card used at a shop or online, reported by the card issuer — see modules/cards/cardPurchase.service.js
   WALLET_DEPOSIT: 'wallet_deposit', // mobile app "add/fund money": a cash-in from a bank/mobile-money rail — see modules/payments/deposit.service.js
 });
 
@@ -23,6 +24,7 @@ export const PAYMENT_TYPE = Object.freeze({
 export const PAYMENT_RAIL = Object.freeze({
   INTERNAL: 'internal',
   MERCHANT_QR: 'merchant_qr', // M08: settles instantly into the merchant's ledger settlement account, net of the merchant discount-rate fee
+  CARD: 'card', // settles into the card issuer's settlement account
   BANK_SSIPSS: 'bank_ssipss', // South Sudan banking/payment rail via the SSIPSS switch
   MOBILE_MONEY_MOMO: 'mobile_money_momo',
   MOBILE_MONEY_MGURUSH: 'mobile_money_mgurush',
@@ -81,7 +83,7 @@ export const PAYMENT_TERMINAL_STATUSES = Object.freeze([
 ]);
 
 export const BENEFICIARY_TYPE = Object.freeze({
-  INTERNAL: 'internal', // another Beelapay customer, resolved by phone number to one of their wallets
+  INTERNAL: 'internal', // another BeelaPay customer, resolved by phone number to one of their wallets
   BANK_SSIPSS: PAYMENT_RAIL.BANK_SSIPSS,
   MOBILE_MONEY_MOMO: PAYMENT_RAIL.MOBILE_MONEY_MOMO,
   MOBILE_MONEY_MGURUSH: PAYMENT_RAIL.MOBILE_MONEY_MGURUSH,
@@ -110,12 +112,6 @@ export const COMPLIANCE_LARGE_TRANSACTION_THRESHOLD_MINOR = Object.freeze({
   USD: 5_000_00n, // 5,000.00 USD
 });
 export const COMPLIANCE_MOCK_WATCHLIST_FRAGMENTS = Object.freeze(['SANCTIONED TEST ENTITY', 'OFAC-SANDBOX-HIT']);
-
-/** Illustrative placeholder payout fee, same spirit as FX_DEFAULT_FEE_MINOR — see 04_Financial_Ledger_Design.md Section 9. */
-export const PAYOUT_DEFAULT_FEE_MINOR = Object.freeze({
-  SSP: '10000', // 100.00 SSP flat fee
-  USD: '100', // 1.00 USD flat fee
-});
 
 /**
  * M08 merchant discount rate — the fee Beelapay retains on a QR/USSD
@@ -162,6 +158,10 @@ export const NOTIFICATION_TYPE = Object.freeze({
   PAYMENT_UNDER_REVIEW: 'payment_under_review',
   PAYMENT_REFUNDED: 'payment_refunded',
   PAYMENT_REVERSED: 'payment_reversed',
+  CARD_UPDATED: 'card_updated',
+  SAVINGS_INTEREST: 'savings_interest',
+  AUTOMATIC_SAVING: 'automatic_saving',
+  AUTOMATIC_SAVING_MISSED: 'automatic_saving_missed',
 });
 
 export default {
@@ -176,7 +176,6 @@ export default {
   COMPLIANCE_SCREENING_STATUS,
   COMPLIANCE_LARGE_TRANSACTION_THRESHOLD_MINOR,
   COMPLIANCE_MOCK_WATCHLIST_FRAGMENTS,
-  PAYOUT_DEFAULT_FEE_MINOR,
   MERCHANT_DISCOUNT_RATE_BPS,
   PROVIDER_SIMULATION_MODE,
   PROVIDER_CALLBACK_OUTCOME,

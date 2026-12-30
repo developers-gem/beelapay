@@ -17,13 +17,14 @@ import {
   refundTransaction,
   placeHold,
   releaseHold,
+  captureHold,
   getWalletBalances,
   ensureWalletBalanceRow,
   getTransactionWithEntries,
   getOrCreateAccount,
   reconcileAccount,
 } from '../src/postingService.js';
-import { InsufficientFundsError, UnbalancedPostingError, IdempotencyConflictError } from '../src/errors.js';
+import { InsufficientFundsError, UnbalancedPostingError, IdempotencyConflictError, AlreadyCompensatedError } from '../src/errors.js';
 
 process.env.LEDGER_DATABASE_URL =
   process.env.LEDGER_DATABASE_URL || 'postgresql://beelapay:beelapay_dev_password@localhost:5432/beelapay_ledger';
@@ -327,6 +328,53 @@ describe('financial-core posting service (real PostgreSQL ledger)', () => {
     expect(fromMinorUnits(balanceB.ledgerMinorUnits, CCY)).toBe('110.00');
   });
 
+  it('never compensates more than the original moved, across refunds, reversals and concurrent attempts', async () => {
+    const a = await createFundedWallet('0');
+    const b = await createFundedWallet('500.00');
+    const payment = await postJournal({
+      type: 'payment',
+      idempotencyKey: randomUUID(),
+      correlationId: `corr-${randomUUID()}`,
+      legs: [await spendLeg(b, '150.00'), creditLeg(a, '150.00')],
+    });
+    const compensate = (fn, extra = {}) =>
+      fn({ transactionId: payment.transaction.id, idempotencyKey: randomUUID(), correlationId: `corr-${randomUUID()}`, reason: 'test', ...extra });
+
+    await compensate(refundTransaction, { amountMinorUnits: toMinorUnits('60.00', CCY) });
+    await expect(compensate(reverseTransaction)).rejects.toThrow(AlreadyCompensatedError);
+
+    const attempts = await Promise.allSettled(
+      Array.from({ length: 5 }, () => compensate(refundTransaction, { amountMinorUnits: toMinorUnits('90.00', CCY) })),
+    );
+    expect(attempts.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(fromMinorUnits((await getWalletBalances(b)).ledgerMinorUnits, CCY)).toBe('500.00');
+    expect(fromMinorUnits((await getWalletBalances(a)).ledgerMinorUnits, CCY)).toBe('0.00');
+  });
+
+  it('splits partial refunds of a payment with a fee leg proportionally, always balancing', async () => {
+    const payer = await createFundedWallet('100.00');
+    const creditInternal = (code, amount) => ({ accountCode: code, currency: CCY, ownerType: 'internal', direction: 'credit', amountMinorUnits: amount });
+    const payout = await postJournal({
+      type: 'payment',
+      idempotencyKey: randomUUID(),
+      correlationId: `corr-${randomUUID()}`,
+      legs: [await spendLeg(payer, '100.00'), creditInternal('SUSPENSE:TEST_PAYOUT:SSP', 9000n), creditInternal('REVENUE:FEES:test:SSP', 1000n)],
+    });
+    const refund = (amountMinorUnits) =>
+      refundTransaction({ transactionId: payout.transaction.id, amountMinorUnits, idempotencyKey: randomUUID(), correlationId: `corr-${randomUUID()}`, reason: 'test' });
+
+    await refund(3333n); // does not divide evenly: 333 fee, 3000 principal
+
+    const retryable = {
+      transactionId: payout.transaction.id, amountMinorUnits: 3333n, idempotencyKey: randomUUID(), correlationId: `corr-${randomUUID()}`, reason: 'test',
+    };
+    const first = await refundTransaction(retryable);
+    await refund(3334n); // the rest, to the last minor unit
+    const retried = await refundTransaction(retryable); // a late retry replays, rather than recomputing different legs
+    expect(retried.transaction.id).toBe(first.transaction.id);
+    expect(fromMinorUnits((await getWalletBalances(payer)).ledgerMinorUnits, CCY)).toBe('100.00');
+  });
+
   it('holds reduce available balance without posting a journal entry, and release restores it', async () => {
     const a = await createFundedWallet('100.00');
     const account = await getOrCreateAccount({
@@ -427,5 +475,32 @@ describe('financial-core posting service (real PostgreSQL ledger)', () => {
     const report = await reconcileAccount(account.id, { walletId: a });
     expect(fromMinorUnits(report.recomputedLedgerMinorUnits, CCY)).toBe('123.45');
     expect(report.matches).toBe(true);
+  });
+
+  it('files money under the same wallet when the id is a database object, not text', async () => {
+    const id = await createFundedWallet('100.00');
+    // What Mongoose passes: an object that prints as the id, and becomes "id" as JSON.
+    const objectId = { toString: () => id, toJSON: () => id };
+    const leg = { accountCode: walletAccountCode(id, CCY), accountType: 'liability', currency: CCY, ownerType: 'customer', ownerId: objectId, walletId: objectId };
+    const amountMinorUnits = toMinorUnits('60.00', CCY);
+    const pay = (requireSufficientFunds) => ({
+      type: 'payment',
+      idempotencyKey: `object-id-${randomUUID()}`,
+      correlationId: randomUUID(),
+      initiatedBy: objectId,
+      legs: [
+        { ...leg, direction: 'debit', amountMinorUnits, requireSufficientFunds },
+        { accountCode: suspenseBankFundingAccountCode(CCY), currency: CCY, ownerType: 'internal', direction: 'credit', amountMinorUnits },
+      ],
+    });
+
+    const hold = await placeHold({ ...leg, amountMinorUnits, reason: 'payout' });
+    expect((await getWalletBalances(id)).availableMinorUnits).toBe(toMinorUnits('40.00', CCY));
+    const { transaction } = await captureHold({ holdId: hold.id, walletId: objectId, postingCommand: pay(false) });
+    expect(transaction.initiated_by).toBe(id);
+
+    const after = await getWalletBalances(id);
+    expect([after.ledgerMinorUnits, after.availableMinorUnits, after.heldMinorUnits]).toEqual([toMinorUnits('40.00', CCY), toMinorUnits('40.00', CCY), 0n]);
+    await expect(postJournal(pay(true))).rejects.toThrow(InsufficientFundsError);
   });
 });

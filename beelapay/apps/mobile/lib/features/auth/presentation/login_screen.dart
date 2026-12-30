@@ -90,7 +90,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   const SizedBox(height: 20),
                   Text('Welcome back', style: Theme.of(context).textTheme.headlineMedium),
                   const SizedBox(height: 6),
-                  const Text('Sign in to your Beelapay account.', style: TextStyle(color: BeelapayColors.ink500)),
+                  const Text('Sign in to your BeelaPay account.', style: TextStyle(color: BeelapayColors.ink500)),
                   const SizedBox(height: 28),
                   TextFormField(
                     controller: _phoneController,
@@ -128,7 +128,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   const SizedBox(height: 16),
                   TextButton(
                     onPressed: () => context.go('/register'),
-                    child: const Text('New to Beelapay? Create an account'),
+                    child: const Text('New to BeelaPay? Create an account'),
                   ),
                 ],
               ),

@@ -9,6 +9,8 @@ import { USSD_FLOW, USSD_MAX_RETRIES_PER_STEP } from '../../constants/ussd.js';
 import { PAYMENT_TYPE } from '../../constants/payments.js';
 import { ApiError } from '../../utils/ApiError.js';
 import * as pinService from '../auth/pin.service.js';
+import * as cardService from '../cards/card.service.js';
+import { CARD_STATUS } from '../../constants/cards.js';
 import * as walletService from '../wallet/wallet.service.js';
 import * as beneficiaryService from '../beneficiaries/beneficiary.service.js';
 import * as paymentService from '../payments/payment.service.js';
@@ -50,6 +52,7 @@ function retryOrAbort(session, screenOnRetry, screenOnAbort) {
 async function actorForSession(session) {
   const user = await User.findById(session.userId);
   if (!user) throw new Error('Session user not found');
+  if (user.status !== ACCOUNT_STATUS.ACTIVE) throw new Error(`Your account is ${user.status}. Please contact support.`);
   return { user, actor: { sub: String(user.id), roles: user.roles } };
 }
 
@@ -72,10 +75,10 @@ async function handleWelcome(session, input) {
       if (user.status !== ACCOUNT_STATUS.ACTIVE) {
         return { screen: `END Your account is ${user.status}. Please contact support.`, abort: true };
       }
-      return { screen: 'CON Welcome back to Beelapay.\nEnter your 4-digit PIN:', flow: USSD_FLOW.LOGIN, step: 'enter_pin', context: {} };
+      return { screen: 'CON Welcome back to BeelaPay.\nEnter your 4-digit PIN:', flow: USSD_FLOW.LOGIN, step: 'enter_pin', context: {} };
     }
     return {
-      screen: 'CON Welcome to Beelapay\n1. Register\n2. Help',
+      screen: 'CON Welcome to BeelaPay\n1. Register\n2. Help',
       step: 'menu',
     };
   }
@@ -85,7 +88,7 @@ async function handleWelcome(session, input) {
       return { screen: 'CON Let\'s create your account.\nEnter your full name:', flow: USSD_FLOW.REGISTER, step: 'enter_name', context: {} };
     }
     if (input === '2') {
-      return { screen: 'END For help, call 211-900-1000 or visit any Beelapay agent.', end: true };
+      return { screen: 'END For help, call 211-900-1000 or visit any BeelaPay agent.', end: true };
     }
     return retryOrAbort(
       session,
@@ -172,7 +175,7 @@ async function handleRegister(session, input) {
     await walletService.activateWallet(wallet.id, walletCtx);
     await sendRegistrationConfirmationSms({ userId: user.id, to: user.phone, legalName: user.legalName, correlationId: session.sessionId }).catch(() => {});
 
-    return { screen: 'END Registration successful! Your Beelapay account is ready. Dial *247# to continue.', end: true, userId: user.id };
+    return { screen: 'END Registration successful! Your BeelaPay account is ready. Dial *247# to continue.', end: true, userId: user.id };
   }
 
   return { screen: 'END Please dial *247# again.', abort: true };
@@ -204,7 +207,7 @@ async function handleLogin(session, input) {
 
 function mainMenuScreen({ userId, resetRetry = false } = {}) {
   return {
-    screen: 'CON Beelapay\n1. Balance\n2. History\n3. Beneficiaries\n4. Transfer\n5. Pay merchant\n6. Change PIN\n7. Help\n0. Exit',
+    screen: 'CON BeelaPay\n1. Balance\n2. History\n3. Beneficiaries\n4. Transfer\n5. Pay merchant\n6. Change PIN\n7. Help\n8. Freeze card\n0. Exit',
     flow: USSD_FLOW.MAIN_MENU,
     step: 'menu',
     context: {},
@@ -228,14 +231,15 @@ async function handleMainMenu(session, input) {
     5: { flow: USSD_FLOW.PAYMENT, step: 'enter_code' },
     6: { flow: USSD_FLOW.PIN_CHANGE, step: 'enter_old_pin' },
     7: { flow: USSD_FLOW.HELP, step: 'start' },
+    8: { flow: USSD_FLOW.FREEZE_CARD, step: 'start' },
   };
 
   if (input === '0') {
-    return { screen: 'END Thank you for using Beelapay.', end: true };
+    return { screen: 'END Thank you for using BeelaPay.', end: true };
   }
   const route = routes[input];
   if (!route) {
-    return retryOrAbort(session, 'CON Invalid option.\n1. Balance\n2. History\n3. Beneficiaries\n4. Transfer\n5. Pay merchant\n6. Change PIN\n7. Help\n0. Exit', 'END Too many invalid attempts. Session ended.');
+    return retryOrAbort(session, 'CON Invalid option.\n1. Balance\n2. History\n3. Beneficiaries\n4. Transfer\n5. Pay merchant\n6. Change PIN\n7. Help\n8. Freeze card\n0. Exit', 'END Too many invalid attempts. Session ended.');
   }
   return dispatchInitialScreen(session, route.flow, route.step);
 }
@@ -290,7 +294,7 @@ async function handleBeneficiaries(session, input) {
       return { screen: `END Your beneficiaries:\n${lines.join('\n')}`, end: true };
     }
     if (input === '2') {
-      return { screen: 'CON Enter the beneficiary\'s Beelapay phone number:', step: 'add_phone', context: {}, resetRetry: true };
+      return { screen: 'CON Enter the beneficiary\'s BeelaPay phone number:', step: 'add_phone', context: {}, resetRetry: true };
     }
     if (input === '0') {
       return mainMenuScreen({ resetRetry: true });
@@ -341,17 +345,17 @@ async function handleTransfer(session, input) {
       return { screen: 'CON Enter amount in SSP to send to your family wallet:', flow: USSD_FLOW.TRANSFER, step: 'enter_amount', context: { kind: 'wallet_transfer' }, resetRetry: true };
     }
     if (input === '2') {
-      return { screen: 'CON Enter the recipient\'s Beelapay phone number:', flow: USSD_FLOW.TRANSFER, step: 'enter_phone', context: { kind: 'p2p_transfer' }, resetRetry: true };
+      return { screen: 'CON Enter the recipient\'s BeelaPay phone number:', flow: USSD_FLOW.TRANSFER, step: 'enter_phone', context: { kind: 'p2p_transfer' }, resetRetry: true };
     }
     if (input === '0') return mainMenuScreen({ resetRetry: true });
-    return retryOrAbort(session, 'CON Invalid option.\n1. To my family wallet\n2. To another Beelapay user\n0. Back', 'END Too many invalid attempts. Session ended.');
+    return retryOrAbort(session, 'CON Invalid option.\n1. To my family wallet\n2. To another BeelaPay user\n0. Back', 'END Too many invalid attempts. Session ended.');
   }
 
   if (session.step === 'enter_phone') {
     const { actor } = await actorForSession(session);
     const recipient = await User.findOne({ phone: input });
     if (!recipient) {
-      return retryOrAbort(session, 'CON No Beelapay account found for that number. Try again:', 'END Too many invalid attempts. Session ended.');
+      return retryOrAbort(session, 'CON No BeelaPay account found for that number. Try again:', 'END Too many invalid attempts. Session ended.');
     }
     if (String(recipient.id) === actor.sub) {
       return retryOrAbort(session, 'CON You cannot send money to yourself. Enter a different phone number:', 'END Too many invalid attempts. Session ended.');
@@ -372,7 +376,7 @@ async function handleTransfer(session, input) {
       return retryOrAbort(session, 'CON Invalid amount. Enter amount in SSP (e.g. 100.50):', 'END Too many invalid attempts. Session ended.');
     }
     return {
-      screen: `CON Confirm: send ${input} SSP. Enter your PIN to confirm, or 0 to cancel:`,
+      screen: `CON Confirm: send ${input} SSP${await oneTimeFeeNote(session, session.context.kind)}. Enter your PIN to confirm, or 0 to cancel:`,
       step: 'confirm_pin',
       context: { ...session.context, amountMinor },
       resetRetry: true,
@@ -385,6 +389,14 @@ async function handleTransfer(session, input) {
   }
 
   return mainMenuScreen({ resetRetry: true });
+}
+
+/** Text added to a confirm screen when the payment will carry the one-time fee. */
+async function oneTimeFeeNote(session, kind) {
+  if (kind === 'wallet_transfer') return ''; // to the customer's own family wallet
+  const { actor } = await actorForSession(session);
+  const { amountMinor } = await paymentService.getOneTimeFee(USSD_CURRENCY, actor);
+  return amountMinor === '0' ? '' : ` + ${minorToDisplay(amountMinor)} SSP one-time fee`;
 }
 
 async function handlePayment(session, input) {
@@ -400,7 +412,7 @@ async function handlePayment(session, input) {
     }
     if (resolved.amountMinor) {
       return {
-        screen: `CON Pay ${resolved.merchantName} ${minorToDisplay(resolved.amountMinor)} SSP? Enter your PIN to confirm, or 0 to cancel:`,
+        screen: `CON Pay ${resolved.merchantName} ${minorToDisplay(resolved.amountMinor)} SSP${await oneTimeFeeNote(session, 'merchant_payment')}? Enter your PIN to confirm, or 0 to cancel:`,
         step: 'confirm_pin',
         context: { merchantPaymentRequestId: resolved.id, merchantName: resolved.merchantName },
         resetRetry: true,
@@ -422,7 +434,7 @@ async function handlePayment(session, input) {
       return retryOrAbort(session, 'CON Invalid amount. Enter amount in SSP:', 'END Too many invalid attempts. Session ended.');
     }
     return {
-      screen: `CON Pay ${session.context.merchantName} ${input} SSP? Enter your PIN to confirm, or 0 to cancel:`,
+      screen: `CON Pay ${session.context.merchantName} ${input} SSP${await oneTimeFeeNote(session, 'merchant_payment')}? Enter your PIN to confirm, or 0 to cancel:`,
       step: 'confirm_pin',
       context: { ...session.context, amountMinor },
       resetRetry: true,
@@ -549,7 +561,31 @@ async function handlePinChange(session, input) {
 // ---------------------------------------------------------------------------
 
 async function handleHelp() {
-  return { screen: 'END Beelapay support: call 211-900-1000 (toll-free) or visit any Beelapay agent. For fraud reports, dial *247*9#.', end: true };
+  return { screen: 'END BeelaPay support: call 211-900-1000 (toll-free) or visit any BeelaPay agent. For fraud reports, dial *247*9#.', end: true };
+}
+
+// ---------------------------------------------------------------------------
+// 11. Freeze a BeelaPay Card (for a customer whose phone app or data is not at hand)
+// ---------------------------------------------------------------------------
+
+async function handleFreezeCard(session, input) {
+  const { actor } = await actorForSession(session);
+  if (session.step === 'start') {
+    const cards = (await cardService.listCards(actor)).filter((c) => c.isHolder && c.status === CARD_STATUS.ACTIVE).slice(0, 7);
+    if (!cards.length) return { screen: 'END You have no card that can be frozen.', end: true };
+    const menu = cards.map((c, i) => `${i + 1}. ${c.productName} ${c.last4}`).join('\n');
+    return { screen: `CON Freeze which card?\n${menu}\n0. Cancel`, step: 'choose', context: { cardIds: cards.map((c) => c.id), menu } };
+  }
+
+  if (input === '0') return { screen: 'END No card was frozen.', end: true };
+  const cardId = /^[1-7]$/.test(input) ? session.context.cardIds[Number(input) - 1] : null;
+  if (!cardId) return retryOrAbort(session, `CON Invalid option.\n${session.context.menu}\n0. Cancel`, 'END Too many invalid attempts. No card was frozen.');
+  try {
+    const card = await cardService.freezeCard(cardId, { actor, correlationId: session.sessionId });
+    return { screen: `END Your card ending ${card.last4} is frozen. Unfreeze it in the BeelaPay app.`, end: true };
+  } catch (err) {
+    return { screen: `END ${err.message}`, end: true };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -568,6 +604,7 @@ const FLOW_HANDLERS = {
   [USSD_FLOW.PAYMENT]: handlePayment,
   [USSD_FLOW.PIN_CHANGE]: handlePinChange,
   [USSD_FLOW.HELP]: handleHelp,
+  [USSD_FLOW.FREEZE_CARD]: handleFreezeCard,
 };
 
 /** A route into a flow whose first screen needs no user input yet (balance/history/help) — invoked with an empty string so the handler's first branch runs immediately. */

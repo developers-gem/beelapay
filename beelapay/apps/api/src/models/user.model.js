@@ -55,6 +55,9 @@ const userSchema = new mongoose.Schema(
 
     roles: { type: [String], enum: Object.values(ROLES), default: [ROLES.CUSTOMER] },
 
+    // The payment that carried the one-time fee; null while the fee is still due (modules/payments/oneTimeFee.js).
+    oneTimeFeePaymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Payment', default: null },
+
     consents: { type: [consentSchema], default: [] },
   },
   { timestamps: true },

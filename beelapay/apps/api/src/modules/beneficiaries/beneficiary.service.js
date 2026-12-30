@@ -5,6 +5,7 @@ import { ApiError } from '../../utils/ApiError.js';
 import { recordAudit } from '../../utils/audit.js';
 import { assertCurrencyActive } from '../../config/countryConfig.js';
 import { BENEFICIARY_TYPE, BENEFICIARY_STATUS } from '../../constants/payments.js';
+import { assertBankAvailable } from '../settings/settings.service.js';
 import { WALLET_OWNER_TYPE, WALLET_STATUS } from '../../constants/finance.js';
 
 /**
@@ -23,6 +24,7 @@ export function serializeBeneficiary(beneficiary) {
     phone: beneficiary.phone,
     accountRef: beneficiary.accountRef,
     bankCode: beneficiary.bankCode,
+    bankName: beneficiary.bankName ?? null,
     currency: beneficiary.currency,
     status: beneficiary.status,
     createdAt: beneficiary.createdAt,
@@ -31,18 +33,20 @@ export function serializeBeneficiary(beneficiary) {
 
 export async function createBeneficiary({ type, label, phone, accountRef, bankCode, currency }, ctx) {
   assertCurrencyActive(currency);
+  let bank = null;
 
   if (type === BENEFICIARY_TYPE.INTERNAL) {
     if (!phone) throw ApiError.badRequest('phone is required for an internal beneficiary');
     const counterparty = await User.findOne({ phone });
-    if (!counterparty) throw ApiError.notFound('No Beelapay customer is registered with that phone number');
+    if (!counterparty) throw ApiError.notFound('No BeelaPay customer is registered with that phone number');
     if (String(counterparty.id) === String(ctx.actor.sub)) {
       throw ApiError.badRequest('You cannot add yourself as a beneficiary');
     }
   } else {
     if (!accountRef) throw ApiError.badRequest('accountRef is required for an external beneficiary');
-    if (type === BENEFICIARY_TYPE.BANK_SSIPSS && !bankCode) {
-      throw ApiError.badRequest('bankCode is required for a bank/SSIPSS beneficiary');
+    if (type === BENEFICIARY_TYPE.BANK_SSIPSS) {
+      if (!bankCode) throw ApiError.badRequest('bankCode is required for a bank/SSIPSS beneficiary');
+      bank = await assertBankAvailable(bankCode);
     }
   }
 
@@ -52,7 +56,8 @@ export async function createBeneficiary({ type, label, phone, accountRef, bankCo
     label,
     phone: type === BENEFICIARY_TYPE.INTERNAL ? phone : null,
     accountRef: type === BENEFICIARY_TYPE.INTERNAL ? null : accountRef,
-    bankCode: type === BENEFICIARY_TYPE.BANK_SSIPSS ? bankCode : null,
+    bankCode: bank?.code ?? null,
+    bankName: bank?.name ?? null,
     currency,
     status: BENEFICIARY_STATUS.ACTIVE,
   });
@@ -108,10 +113,10 @@ async function loadBeneficiaryOr404(beneficiaryId, ownerUserId) {
 export async function resolveInternalBeneficiaryWallet(beneficiaryId, { currency, ownerUserId }) {
   const beneficiary = await loadBeneficiaryOr404(beneficiaryId, ownerUserId);
   if (beneficiary.type !== BENEFICIARY_TYPE.INTERNAL) {
-    throw ApiError.badRequest('This beneficiary is not an internal Beelapay beneficiary');
+    throw ApiError.badRequest('This beneficiary is not an internal BeelaPay beneficiary');
   }
   const counterparty = await User.findOne({ phone: beneficiary.phone });
-  if (!counterparty) throw ApiError.notFound('This beneficiary is no longer a registered Beelapay customer');
+  if (!counterparty) throw ApiError.notFound('This beneficiary is no longer a registered BeelaPay customer');
   const wallet = await Wallet.findOne({
     ownerUserId: counterparty.id,
     ownerType: WALLET_OWNER_TYPE.USER,
@@ -125,7 +130,7 @@ export async function resolveInternalBeneficiaryWallet(beneficiaryId, { currency
 export async function loadExternalBeneficiaryOr404(beneficiaryId, ownerUserId) {
   const beneficiary = await loadBeneficiaryOr404(beneficiaryId, ownerUserId);
   if (beneficiary.type === BENEFICIARY_TYPE.INTERNAL) {
-    throw ApiError.badRequest('This beneficiary is an internal Beelapay beneficiary, not an external payout destination');
+    throw ApiError.badRequest('This beneficiary is an internal BeelaPay beneficiary, not an external payout destination');
   }
   return beneficiary;
 }

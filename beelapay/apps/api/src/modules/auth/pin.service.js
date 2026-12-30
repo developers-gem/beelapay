@@ -2,6 +2,8 @@ import bcrypt from 'bcryptjs';
 import { User } from '../../models/user.model.js';
 import { env } from '../../config/env.js';
 import { ApiError } from '../../utils/ApiError.js';
+import { OTP_PURPOSES } from '../../constants/status.js';
+import * as otpService from './otp.service.js';
 import { recordAudit } from '../../utils/audit.js';
 import { sendSecurityAlertSms } from '../../services/sms/smsNotificationService.js';
 
@@ -15,7 +17,7 @@ const PIN_BCRYPT_ROUNDS = 10;
  */
 export async function createOrUpdatePin(userId, pin, ctx = {}) {
   const pinHash = await bcrypt.hash(pin, PIN_BCRYPT_ROUNDS);
-  const user = await User.findById(userId);
+  const user = await User.findById(userId).select('+pinHash');
   if (!user) throw ApiError.notFound('User not found');
 
   const isUpdate = Boolean(user.pinHash);
@@ -32,6 +34,28 @@ export async function createOrUpdatePin(userId, pin, ctx = {}) {
     correlationId: ctx.correlationId,
   });
   return true;
+}
+
+/**
+ * The customer-facing PIN set/change. A first PIN needs only a session, but
+ * replacing one needs proof beyond it: the current PIN, or (if forgotten) a
+ * `pin_reset` code sent to the registered phone. Otherwise anyone holding a
+ * stolen session could choose a new PIN and spend.
+ */
+export async function setPin(userId, { pin, currentPin, resetCode }, ctx = {}) {
+  const user = await User.findById(userId).select('+pinHash');
+  if (!user) throw ApiError.notFound('User not found');
+
+  if (user.pinHash) {
+    if (resetCode) {
+      await otpService.verifyOtp({ userId, purpose: OTP_PURPOSES.PIN_RESET, code: resetCode });
+    } else if (currentPin) {
+      await verifyPin(userId, currentPin, ctx);
+    } else {
+      throw new ApiError(400, 'CURRENT_PIN_REQUIRED', 'Enter your current PIN, or request a reset code, to change your PIN.');
+    }
+  }
+  return createOrUpdatePin(userId, pin, ctx);
 }
 
 export async function verifyPin(userId, pin, ctx = {}) {
@@ -73,7 +97,8 @@ export async function verifyPin(userId, pin, ctx = {}) {
       entityId: userId,
       correlationId: ctx.correlationId,
     });
-    throw ApiError.unauthorized('Incorrect PIN.');
+    // A distinct code, so clients can tell a mistyped PIN from an expired session.
+    throw new ApiError(401, 'INCORRECT_PIN', 'Incorrect PIN.');
   }
 
   record.pinFailedAttempts = 0;
@@ -82,4 +107,4 @@ export async function verifyPin(userId, pin, ctx = {}) {
   return true;
 }
 
-export default { createOrUpdatePin, verifyPin };
+export default { createOrUpdatePin, setPin, verifyPin };

@@ -29,9 +29,10 @@ import '../../features/payments/presentation/transaction_detail_screen.dart';
 import '../../features/payments/presentation/notifications_screen.dart';
 import '../../features/merchants/presentation/merchant_pay_screen.dart';
 import '../../features/merchants/presentation/qr_scanner_screen.dart';
+import '../../features/cards/presentation/cards_screen.dart';
+import '../../features/savings/presentation/savings_screen.dart';
 import '../security/app_lock_controller.dart';
 import '../widgets/beelapay_widgets.dart';
-import '../theme/beelapay_theme.dart';
 
 /// Routes reachable without an authenticated session.
 const _publicRoutes = {'/splash', '/onboarding', '/login', '/register', '/forgot-password'};
@@ -103,6 +104,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/notifications', builder: (context, state) => const NotificationsScreen()),
       GoRoute(path: '/payments', builder: (context, state) => const PaymentsScreen()),
+      GoRoute(path: '/cards', builder: (context, state) => const CardsScreen()),
+      GoRoute(path: '/savings', builder: (context, state) => const SavingsScreen()),
       GoRoute(path: '/fx', builder: (context, state) => const FxScreen()),
       GoRoute(path: '/kyc', builder: (context, state) => const KycScreen()),
       GoRoute(path: '/security', builder: (context, state) => const SecuritySettingsScreen()),

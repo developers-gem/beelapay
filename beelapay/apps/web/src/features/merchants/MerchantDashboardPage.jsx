@@ -79,7 +79,7 @@ export function MerchantDashboardPage() {
       <AppShell>
         <PageHeader
           title="Merchant portal"
-          description="Register your business to accept Beelapay payments, generate QR payment requests, and track settlements."
+          description="Register your business to accept BeelaPay payments, generate QR payment requests, and track settlements."
         />
         <div className="section-card mt-6 max-w-xl">
           <h2 className="text-lg font-semibold text-navy-900">Register as a merchant</h2>

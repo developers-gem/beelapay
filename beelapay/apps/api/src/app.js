@@ -16,6 +16,8 @@ import { authRouter, meRouter } from './modules/auth/auth.routes.js';
 import { profileRouter } from './modules/profile/profile.routes.js';
 import { kycRouter, documentsRouter } from './modules/kyc/kyc.routes.js';
 import { adminRouter } from './modules/admin/admin.routes.js';
+import { cardRouter, cardWebhookRouter } from './modules/cards/card.routes.js';
+import { savingsRouter } from './modules/savings/savings.routes.js';
 import { walletRouter } from './modules/wallet/wallet.routes.js';
 import { familyRouter } from './modules/family/family.routes.js';
 import { fxRouter } from './modules/fx/fx.routes.js';
@@ -24,6 +26,7 @@ import { webhookRouter } from './modules/payments/webhook.routes.js';
 import { beneficiaryRouter } from './modules/beneficiaries/beneficiary.routes.js';
 import { notificationRouter } from './modules/notifications/notification.routes.js';
 import { merchantRouter, customerQrRouter } from './modules/merchants/merchant.routes.js';
+import { enquiryRouter } from './modules/enquiries/enquiry.routes.js';
 import { ussdRouter } from './modules/ussd/ussd.routes.js';
 import { generalApiLimiter } from './middleware/rateLimit.js';
 
@@ -33,10 +36,11 @@ export function createApp() {
   const app = express();
 
   app.disable('x-powered-by');
+  app.set('trust proxy', env.TRUST_PROXY);
   app.use(helmet());
   app.use(
     cors({
-      origin: env.WEB_APP_ORIGIN,
+      origin: [env.WEB_APP_ORIGIN, env.WEBSITE_ORIGIN].filter(Boolean),
       credentials: true,
     }),
   );
@@ -46,6 +50,7 @@ export function createApp() {
   // provider signed — never a re-serialized JSON object. Never behind
   // requireAuth (see webhook.routes.js's header note).
   app.use('/api/v1/webhooks/payments', express.raw({ type: '*/*', limit: '256kb' }), webhookRouter);
+  app.use('/api/v1/webhooks/cards', express.raw({ type: '*/*', limit: '64kb' }), cardWebhookRouter);
 
   app.use(express.json({ limit: '1mb' }));
   app.use(requestContext);
@@ -85,6 +90,8 @@ export function createApp() {
   app.use('/api/v1/documents', documentsRouter);
   app.use('/api/v1/admin', adminRouter);
   app.use('/api/v1/wallets', walletRouter);
+  app.use('/api/v1/cards', cardRouter);
+  app.use('/api/v1/savings', savingsRouter);
   app.use('/api/v1/family', familyRouter);
   app.use('/api/v1/fx', fxRouter);
   app.use('/api/v1/payments', paymentRouter);
@@ -93,6 +100,7 @@ export function createApp() {
   app.use('/api/v1/merchants', merchantRouter);
   app.use('/api/v1/pay', customerQrRouter);
   app.use('/api/v1/ussd', ussdRouter);
+  app.use('/api/v1/enquiries', enquiryRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

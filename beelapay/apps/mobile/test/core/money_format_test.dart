@@ -25,4 +25,38 @@ void main() {
       expect(minorToDisplay('123456', precision: 3), '123.456');
     });
   });
+
+  group('paymentCostNote', () {
+    test('gives the one-time fee and the total on a first payment', () {
+      final note = paymentCostNote({'oneTimeFeeMinor': '212500', 'totalMinor': '312500', 'currency': 'SSP'})!;
+      expect(note, contains('one-time fee of 2125.00 SSP'));
+      expect(note, contains('Total from your wallet: 3125.00 SSP'));
+      expect(note, isNot(contains('provider charges')));
+    });
+
+    test('gives a provider’s own charge and the total', () {
+      final note = paymentCostNote({'providerChargeMinor': '10000', 'oneTimeFeeMinor': '0', 'totalMinor': '110000', 'currency': 'SSP'})!;
+      expect(note, contains('provider charges 100.00 SSP'));
+      expect(note, contains('1100.00 SSP'));
+      expect(note, isNot(contains('one-time fee')));
+    });
+
+    test('is null when nothing is added', () {
+      expect(paymentCostNote({'providerChargeMinor': '0', 'oneTimeFeeMinor': '0', 'currency': 'SSP'}), isNull);
+    });
+  });
+
+  test('majorToMinor is exact and refuses anything that is not an amount', () {
+    expect(majorToMinor('12.5'), '1250');
+    expect(majorToMinor(' 0.07 '), '7');
+    expect(majorToMinor('90071992547409931.99'), '9007199254740993199');
+    for (final bad in ['', '-1', '1.234', '1,000', 'abc', '.5']) {
+      expect(majorToMinor(bad), isNull, reason: bad);
+    }
+  });
+
+  test('a receipt adds every kind of cost, and copes with older receipts', () {
+    expect(receiptFeeMinor({'feeMinor': '1500', 'providerChargeMinor': '20', 'oneTimeFeeMinor': '212500'}), '214020');
+    expect(receiptFeeMinor({'feeMinor': '1500'}), '1500');
+  });
 }

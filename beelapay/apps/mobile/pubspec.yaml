@@ -5,7 +5,7 @@ version: 0.1.0+1
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
-  flutter: ">=3.22.0"
+  flutter: ">=3.50.0" # android/ uses AGP 9, which older Flutter releases do not support
 
 dependencies:
   flutter:
@@ -16,7 +16,7 @@ dependencies:
   riverpod_annotation: ^2.6.1
 
   # Networking
-  dio: ^5.7.0
+  dio: ^5.12.0
 
   # Secure token storage (platform keystore/keychain — never plaintext)
   flutter_secure_storage: ^9.2.2
@@ -37,7 +37,7 @@ dependencies:
 
   # Merchant QR scanning (Module M08) — brief: "MOBILE: Implement merchant
   # QR scanning and payment confirmation"
-  mobile_scanner: ^6.0.2
+  mobile_scanner: ^7.5.1
 
   # Biometric authentication (Face ID / Touch ID / Android biometric prompt)
   local_auth: ^2.3.0
@@ -48,7 +48,7 @@ dependencies:
 
   # Deep linking (brief: "Implement deep linking") — e.g. beelapay://pay,
   # beelapay://family/invite/:token, and the https universal-link equivalents.
-  app_links: ^6.3.3
+  app_links: ^7.2.2
 
   # Non-sensitive local flags only (onboarding-seen, biometric-opt-in
   # preference) — never tokens/PINs, which stay in flutter_secure_storage.
@@ -77,6 +77,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  # assets:
-  #   - assets/images/
-  #   - assets/icons/
+  assets:
+    - assets/logo-full-white.png
+    - assets/logo-white.png
+    - assets/logo.png
+    - assets/card-mark.png
+    - assets/card-mark-white.png

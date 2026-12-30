@@ -27,14 +27,17 @@ void main() {
     );
 
     final passwordFieldFinder = find.widgetWithText(TextFormField, 'Password');
-    TextFormField passwordField() => tester.widget<TextFormField>(passwordFieldFinder);
+    // TextFormField does not expose its decoration/obscureText; the TextField it builds does.
+    TextField passwordField() =>
+        tester.widget<TextField>(find.descendant(of: passwordFieldFinder, matching: find.byType(TextField)));
 
-    expect((passwordField().decoration?.suffixIcon as IconButton?)?.icon, isA<Icon>());
+    expect(passwordField().obscureText, isTrue);
 
     await tester.tap(find.byIcon(Icons.visibility_outlined));
     await tester.pump();
 
     expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
+    expect(passwordField().obscureText, isFalse);
   });
 
   testWidgets('offers a link to registration for a new user', (tester) async {
@@ -44,6 +47,6 @@ void main() {
       ),
     );
 
-    expect(find.text('New to Beelapay? Create an account'), findsOneWidget);
+    expect(find.text('New to BeelaPay? Create an account'), findsOneWidget);
   });
 }

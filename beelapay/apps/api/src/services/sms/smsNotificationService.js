@@ -112,7 +112,7 @@ export async function sendOtpSms({ userId, to, code, ttlMinutes, correlationId }
     userId,
     to,
     type: SMS_MESSAGE_TYPE.OTP,
-    body: `Your Beelapay verification code is ${code}. It expires in ${ttlMinutes} minutes.`,
+    body: `Your BeelaPay verification code is ${code}. It expires in ${ttlMinutes} minutes.`,
     correlationId,
   });
 }
@@ -122,7 +122,7 @@ export async function sendRegistrationConfirmationSms({ userId, to, legalName, c
     userId,
     to,
     type: SMS_MESSAGE_TYPE.REGISTRATION_CONFIRMATION,
-    body: `Welcome to Beelapay, ${legalName}! Your account is now active.`,
+    body: `Welcome to BeelaPay, ${legalName}! Your account is now active.`,
     correlationId,
   });
 }
@@ -162,7 +162,7 @@ export async function sendSecurityAlertSms({ userId, to, message, correlationId 
     userId,
     to,
     type: SMS_MESSAGE_TYPE.SECURITY_ALERT,
-    body: `Beelapay security alert: ${message}`,
+    body: `BeelaPay security alert: ${message}`,
     correlationId,
   });
 }

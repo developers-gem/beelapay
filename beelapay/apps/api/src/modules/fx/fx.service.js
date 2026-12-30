@@ -24,8 +24,9 @@ import {
   FX_LOCKED_QUOTE_VALIDITY_SECONDS,
   FX_RATE_STALE_AFTER_SECONDS,
   FX_DEFAULT_SPREAD_BPS,
-  FX_DEFAULT_FEE_MINOR,
+  WALLET_STATUS,
 } from '../../constants/finance.js';
+import { FX_FEE_MINOR } from '../../config/fees.js';
 import * as walletService from '../wallet/wallet.service.js';
 import * as familyAuthz from '../family/familyAuthorization.js';
 
@@ -77,7 +78,7 @@ export async function createQuote({ sourceCurrency, targetCurrency, sourceAmount
   }
 
   const sourceAmount = BigInt(sourceAmountMinor);
-  const feeMinor = BigInt(FX_DEFAULT_FEE_MINOR[sourceCurrency] ?? '0');
+  const feeMinor = BigInt(FX_FEE_MINOR[sourceCurrency] ?? '0');
   if (sourceAmount <= feeMinor) {
     throw ApiError.badRequest('Source amount must exceed the conversion fee');
   }
@@ -195,6 +196,10 @@ export async function convertQuote({ quoteId, sourceWalletId, targetWalletId, id
   await assertWalletAccess(sourceWallet, ctx.actor, 'initiate_transaction');
   await assertWalletAccess(targetWallet, ctx.actor, 'view');
 
+  for (const [label, wallet] of [['Source', sourceWallet], ['Target', targetWallet]]) {
+    if (wallet.status !== WALLET_STATUS.ACTIVE) throw ApiError.conflict(`${label} wallet is ${wallet.status}, not active`);
+  }
+
   const sourceAmountMinor = BigInt(quote.sourceAmountMinor);
   const feeMinor = BigInt(quote.feeMinor);
   const netSourceMinor = sourceAmountMinor - feeMinor;
@@ -229,13 +234,18 @@ export async function convertQuote({ quoteId, sourceWalletId, targetWalletId, id
         direction: 'credit',
         amountMinorUnits: netSourceMinor,
       },
-      {
-        accountCode: feeRevenueAccountCode('fx', sourceWallet.currency),
-        currency: sourceWallet.currency,
-        ownerType: 'internal',
-        direction: 'credit',
-        amountMinorUnits: feeMinor,
-      },
+      // The ledger refuses zero-amount legs, so there is no fee leg when there is no fee.
+      ...(feeMinor > 0n
+        ? [
+            {
+              accountCode: feeRevenueAccountCode('fx', sourceWallet.currency),
+              currency: sourceWallet.currency,
+              ownerType: 'internal',
+              direction: 'credit',
+              amountMinorUnits: feeMinor,
+            },
+          ]
+        : []),
       {
         accountCode: suspenseFxConversionAccountCode(targetWallet.currency),
         currency: targetWallet.currency,

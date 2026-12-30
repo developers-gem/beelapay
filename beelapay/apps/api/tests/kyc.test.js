@@ -112,6 +112,8 @@ async function registerAndVerify(phone = payload.phone) {
  * registration (the brief's role list includes staff roles that are
  * provisioned out-of-band, not self-registered — this mirrors that). */
 function tokenForRole(sub, roles) {
+  // requireAuth checks the live account, so staff need a record, not just a token.
+  if (!userStore._store.has(sub)) userStore._store.set(sub, { id: sub, _id: sub, phone: '+0000000000', roles, status: 'active' });
   return jwt.sign({ sub, phone: '+0000000000', roles, status: 'active' }, env.JWT_ACCESS_SECRET, {
     expiresIn: '15m',
   });

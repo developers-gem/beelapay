@@ -15,6 +15,7 @@ const LEDGER_ERROR_STATUS = {
   UNBALANCED_POSTING: 400,
   INVALID_LEGS: 400,
   IDEMPOTENCY_CONFLICT: 409,
+  ALREADY_COMPENSATED: 409,
   HOLD_NOT_FOUND: 404,
   TRANSACTION_NOT_FOUND: 404,
 };
@@ -72,6 +73,12 @@ export function errorHandler(err, req, res, next) {
         details: err.details,
       },
     });
+  }
+
+  // An id that isn't an id at all, such as /payments/abc: nothing can match it.
+  if (err?.name === 'CastError' && err.kind === 'ObjectId') {
+    log.warn({ path: err.path }, 'Malformed id');
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found', correlationId } });
   }
 
   // Unexpected error — log full detail server-side, never leak internals to the client.

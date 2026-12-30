@@ -207,6 +207,10 @@ item 28.
 
 ## 7. Toolchain limitation — why no `flutter analyze`/`test`/`build` ran here
 
+> **Superseded:** the app has since been compiled, tested and built for Android with
+> Flutter 3.50.4 — see `apps/mobile/README.md` for the current status. This section
+> describes the original phase only.
+
 This sandbox has **no Flutter/Dart SDK, no Android SDK, and no Xcode**:
 
 - `/opt/flutter` exists but its `bin/cache` is empty; running
@@ -255,6 +259,9 @@ training knowledge, so they were hand-authored directly rather than left as
 a gap — unlike the iOS project file below.
 
 ### 7.2 iOS platform files — the one deliberate gap
+
+**Closed since:** the Xcode project has been generated with Flutter 3.50.4 and the hand-written files updated to
+match it. It has not been compiled yet. See `apps/mobile/ios/README.md`. The original note follows.
 
 Also hand-authored (`ios/`): `Info.plist` (with every permission string
 the app's actual camera/biometric/photo-library usage requires — not
@@ -318,7 +325,7 @@ exercise real app behavior, not to merely "look like" a test suite.
     debug key, not a production release key; replace
     `signingConfigs.release` with a real keystore before a Play Store
     upload.
-30. **`Runner.xcodeproj/project.pbxproj` does not exist** — see §7.2.
+30. **The iPhone app has not been compiled** — see §7.2.
     Everything else needed to regenerate it does.
 31. **The transaction PIN doubles as the app-unlock PIN** (§4.2) — a
     documented, deliberate reuse of the one PIN concept the backend

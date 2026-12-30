@@ -93,7 +93,7 @@ class _TransactionDetailScreenState extends ConsumerState<TransactionDetailScree
                   if (p['memo'] != null && (p['memo'] as String).isNotEmpty) _DetailRow('Memo', p['memo'] as String),
                   if (_receipt != null) ...[
                     _DetailRow('Receipt number', _receipt!['receiptNumber'] as String? ?? ''),
-                    _DetailRow('Fee', '${minorToDisplay(_receipt!['feeMinor'] as String?)} ${p['currency']}'),
+                    _DetailRow('Fee', '${minorToDisplay(receiptFeeMinor(_receipt!))} ${p['currency']}'),
                   ],
                 ],
               ),

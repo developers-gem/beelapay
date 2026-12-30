@@ -20,6 +20,21 @@ void main() {
       expect(failure.isRetryable, isTrue);
     });
 
+    test('classifies a mistyped PIN as "validation", not an expired session, using the API error shape', () {
+      final response = Response(
+        requestOptions: _options(),
+        statusCode: 401,
+        data: {
+          'error': {'code': 'INCORRECT_PIN', 'message': 'Incorrect PIN.'},
+        },
+      );
+      final error = DioException(requestOptions: _options(), type: DioExceptionType.badResponse, response: response);
+      expect(isIncorrectPin(error), isTrue);
+      final failure = describeNetworkError(error);
+      expect(failure.kind, NetworkFailureKind.validation);
+      expect(failure.message, 'Incorrect PIN.');
+    });
+
     test('classifies a 401 as "sessionExpired" (brief: session expiration)', () {
       final response = Response(requestOptions: _options(), statusCode: 401, data: {'message': 'Token expired'});
       final error = DioException(requestOptions: _options(), type: DioExceptionType.badResponse, response: response);

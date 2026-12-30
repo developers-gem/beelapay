@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { WALLET_STATUS, WALLET_VISIBILITY, WALLET_OWNER_TYPE } from '../constants/finance.js';
+import { WALLET_STATUS, WALLET_VISIBILITY, WALLET_OWNER_TYPE, WALLET_FROZEN_BY } from '../constants/finance.js';
 
 /**
  * Wallet metadata (Module M04). The Mongo document's own `_id` doubles as
@@ -39,11 +39,29 @@ const walletSchema = new mongoose.Schema(
     dailyLimitMinor: { type: String, default: null },
     monthlyLimitMinor: { type: String, default: null },
 
+    // Only for ownerType 'savings': whose savings these are, and what for.
+    savings: {
+      type: new mongoose.Schema(
+        {
+          childName: { type: String, trim: true, required: true },
+          goalName: { type: String, trim: true, required: true },
+          targetMinor: { type: String, default: null },
+          targetDate: { type: Date, default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+
+    // Only for ownerType 'savings': the last month ('YYYY-MM') whose interest has been dealt with.
+    interestPaidThrough: { type: String, default: null },
+
     label: { type: String, trim: true, default: null }, // e.g. "My SSP wallet", "Family shared wallet"
 
     activatedAt: { type: Date, default: null },
     frozenAt: { type: Date, default: null },
     frozenReason: { type: String, default: null },
+    frozenBy: { type: String, enum: [...Object.values(WALLET_FROZEN_BY), null], default: null },
     closedAt: { type: Date, default: null },
   },
   { timestamps: true },

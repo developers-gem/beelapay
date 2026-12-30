@@ -33,12 +33,13 @@ the two JWT secrets in that file.
   builds, `npm install --omit=dev`, non-root `node:20-alpine`/nginx base
   images, container healthchecks defined for both services.
 
-**Not verified here** (tracked as an open item, not silently assumed
-working): an actual `docker build` / `docker compose up` end-to-end run
-against real MongoDB/Postgres containers. This must be run once, on a
-machine with a working Docker daemon, before go-live — see §9 checklist.
+**Since verified**: all images build, and the server setup in `infrastructure/deploy` was run with real
+MongoDB, PostgreSQL and HTTPS, including backup and restore. That run found and fixed payments that did not
+lower the visible wallet balance on a real MongoDB (ledger migration 005).
 
 ## 2. Deployment instructions
+
+For a server, follow `DEPLOY.md` in the repository root. The steps here are for development.
 
 ```bash
 # 1. Clone the repo, from the repo root:

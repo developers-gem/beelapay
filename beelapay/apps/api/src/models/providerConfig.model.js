@@ -13,6 +13,10 @@ const providerConfigSchema = new mongoose.Schema(
     provider: { type: String, required: true, unique: true },
     mode: { type: String, enum: Object.values(PROVIDER_SIMULATION_MODE), default: PROVIDER_SIMULATION_MODE.SUCCESS },
     delayMs: { type: Number, default: 1500 }, // used by 'delayed' mode for when the callback arrives
+    // What this bank or provider charges per payout, in minor units. The customer
+    // pays it on top of the amount sent, and sees it before entering their PIN.
+    // Not set = the sample in config/platformDefaults.js applies.
+    chargeMinor: { SSP: { type: String }, USD: { type: String } },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true },

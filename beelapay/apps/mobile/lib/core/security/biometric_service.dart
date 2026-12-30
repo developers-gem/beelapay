@@ -22,7 +22,7 @@ class BiometricService {
     }
   }
 
-  Future<bool> authenticate({String reason = 'Unlock Beelapay'}) async {
+  Future<bool> authenticate({String reason = 'Unlock BeelaPay'}) async {
     try {
       return await _auth.authenticate(
         localizedReason: reason,

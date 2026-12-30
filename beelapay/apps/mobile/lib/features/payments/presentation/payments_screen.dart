@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/utils/money_format.dart';
 import '../../wallet/application/wallet_providers.dart';
 import '../application/payments_providers.dart';
+import 'bank_picker.dart';
 
 const _beneficiaryTypes = ['internal', 'bank_ssipss', 'mobile_money_momo', 'mobile_money_mgurush'];
 const _paymentTypes = ['wallet_transfer', 'p2p_transfer', 'external_payout'];
@@ -40,7 +41,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
   final _labelController = TextEditingController();
   final _phoneController = TextEditingController();
   final _accountRefController = TextEditingController();
-  final _bankCodeController = TextEditingController();
+  String? _bankCode;
   final _beneficiaryCurrencyController = TextEditingController(text: 'SSP');
 
   @override
@@ -56,7 +57,6 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
     _labelController.dispose();
     _phoneController.dispose();
     _accountRefController.dispose();
-    _bankCodeController.dispose();
     _beneficiaryCurrencyController.dispose();
     super.dispose();
   }
@@ -132,31 +132,37 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             label: _labelController.text,
             phone: _newBeneficiaryType == 'internal' ? _phoneController.text : null,
             accountRef: _newBeneficiaryType == 'internal' ? null : _accountRefController.text,
-            bankCode: _newBeneficiaryType == 'bank_ssipss' ? _bankCodeController.text : null,
+            bankCode: _newBeneficiaryType == 'bank_ssipss' ? _bankCode : null,
             currency: _beneficiaryCurrencyController.text.toUpperCase(),
           );
       _labelController.clear();
       _phoneController.clear();
       _accountRefController.clear();
-      _bankCodeController.clear();
+      _bankCode = null;
       await _load();
     } catch (_) {
       setState(() => _message = 'Could not save beneficiary.');
     }
   }
 
-  Future<void> _confirmPayment(String paymentId) async {
+  Future<void> _confirmPayment(Map<String, dynamic> payment) async {
     final pin = await showDialog<String>(
       context: context,
       builder: (context) {
         final controller = TextEditingController();
         return AlertDialog(
           title: const Text('Enter your transaction PIN'),
-          content: TextField(
-            controller: controller,
-            obscureText: true,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'PIN'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (paymentCostNote(payment) case final note?) Text(note),
+              TextField(
+                controller: controller,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'PIN'),
+              ),
+            ],
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
@@ -167,7 +173,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
     );
     if (pin == null || pin.isEmpty) return;
     try {
-      await ref.read(paymentsApiProvider).confirmPayment(paymentId, pin);
+      await ref.read(paymentsApiProvider).confirmPayment(payment['id'] as String, pin);
       await _load();
     } catch (_) {
       setState(() => _message = 'Confirmation failed — check your PIN.');
@@ -184,7 +190,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
           title: Text('Receipt ${receipt['receiptNumber']}'),
           content: Text(
             '${minorToDisplay(receipt['amountMinor'] as String?)} ${receipt['currency']} '
-            '(fee ${minorToDisplay(receipt['feeMinor'] as String?)} ${receipt['currency']}) via ${receipt['rail']}',
+            '(fee ${minorToDisplay(receiptFeeMinor(receipt))} ${receipt['currency']}) via ${receipt['rail']}',
           ),
           actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
         ),
@@ -325,7 +331,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                       ),
                     ),
                     if (_newBeneficiaryType == 'bank_ssipss')
-                      TextField(controller: _bankCodeController, decoration: const InputDecoration(labelText: 'Bank code')),
+                      BankPicker(value: _bankCode, onChanged: (code) => setState(() => _bankCode = code)),
                   ],
                   TextField(controller: _beneficiaryCurrencyController, decoration: const InputDecoration(labelText: 'Currency')),
                   const SizedBox(height: 8),
@@ -338,7 +344,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                         title: Text('${p['type']} / ${p['rail']} — ${minorToDisplay(p['amountMinor'] as String?)} ${p['currency']}'),
                         subtitle: Text('Status: ${p['status']}'),
                         trailing: p['status'] == 'validated'
-                            ? TextButton(onPressed: () => _confirmPayment(p['id'] as String), child: const Text('Confirm'))
+                            ? TextButton(onPressed: () => _confirmPayment(p), child: const Text('Confirm'))
                             : p['status'] == 'settled'
                                 ? TextButton(onPressed: () => _showReceipt(p['id'] as String), child: const Text('Receipt'))
                                 : null,

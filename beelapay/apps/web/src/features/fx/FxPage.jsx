@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { formatCurrency } from '@beelapay/shared/format';
 import { AppShell } from '../../components/AppShell.jsx';
 import { Button } from '../../components/Button.jsx';
 import { PageHeader } from '../../components/PageHeader.jsx';
@@ -131,7 +132,7 @@ export function FxPage() {
             </div>
             <div>
               <dt className="text-ink-500">Fee</dt>
-              <dd className="figure font-medium">{quote.feeMinor} ({quote.sourceCurrency} minor units)</dd>
+              <dd className="figure font-medium">{formatCurrency(quote.feeMinor, quote.sourceCurrency)}</dd>
             </div>
             <div>
               <dt className="text-ink-500">You&apos;ll receive</dt>

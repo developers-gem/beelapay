@@ -19,5 +19,16 @@ process.env.DOCUMENT_SIGNING_SECRET =
   process.env.DOCUMENT_SIGNING_SECRET || 'test-document-signing-secret-0123456789';
 process.env.PAYMENT_PROVIDER_WEBHOOK_SECRET =
   process.env.PAYMENT_PROVIDER_WEBHOOK_SECRET || 'test-payment-provider-webhook-secret-0123456789';
+// Most suites check exact balances unrelated to pricing, so the one-time fee is
+// off here; oneTimeFee.test.js turns it on. The flat fees keep a non-zero value
+// so the code that handles them stays covered.
+process.env.ONE_TIME_FEE_MINOR_SSP ||= '0';
+process.env.ONE_TIME_FEE_MINOR_USD ||= '0';
+process.env.FX_FEE_MINOR_SSP ||= '5000';
+process.env.FX_FEE_MINOR_USD ||= '50';
+// Card prices and sample charges likewise; platformSettings.test.js covers them.
+process.env.CARD_PRICE_MINOR_SSP ||= '0';
+process.env.CARD_PRICE_MINOR_USD ||= '0';
+process.env.SAMPLE_PROVIDER_CHARGES ||= 'false';
 process.env.LOG_LEVEL = 'silent';
 process.env.NODE_ENV = 'test';

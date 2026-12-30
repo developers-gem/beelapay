@@ -21,6 +21,7 @@ const beneficiarySchema = new mongoose.Schema(
     // type === external rail
     accountRef: { type: String, default: null }, // bank account number, or mobile money phone number
     bankCode: { type: String, default: null }, // only for bank_ssipss
+    bankName: { type: String, default: null }, // as it was when saved
 
     currency: { type: String, uppercase: true, minlength: 3, maxlength: 3, required: true },
     status: { type: String, enum: Object.values(BENEFICIARY_STATUS), default: BENEFICIARY_STATUS.ACTIVE },

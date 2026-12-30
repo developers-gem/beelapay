@@ -38,7 +38,7 @@ export const ACTIVE_WALLET_OPERATIONS = Object.freeze([
   'activate',
   'freeze',
   'unfreeze',
-  'transfer_internal', // Beelapay-to-Beelapay
+  'transfer_internal', // BeelaPay-to-BeelaPay
   'fx_conversion', // between the two active currencies only
 ]);
 

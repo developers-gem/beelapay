@@ -31,8 +31,23 @@ export function suspenseMobileMoneyPayoutAccountCode(currency) {
   return `SUSPENSE:MOBILE_MONEY_PAYOUT:${currency}`;
 }
 
+/** What is owed to a bank or mobile-money provider for its own charges, collected from customers on its behalf. */
+export function providerChargeAccountCode(rail, currency) {
+  return `CLEARING:PROVIDER_CHARGE:${rail}:${currency}`;
+}
+
+/** What is owed to the card issuer for purchases customers have made. */
+export function suspenseCardSettlementAccountCode(currency) {
+  return `SUSPENSE:CARD_SETTLEMENT:${currency}`;
+}
+
 export function feeRevenueAccountCode(feeType, currency) {
   return `REVENUE:FEES:${feeType}:${currency}`;
+}
+
+/** What Beelapay pays out as interest on savings. */
+export function savingsInterestExpenseAccountCode(currency) {
+  return `EXPENSE:SAVINGS_INTEREST:${currency}`;
 }
 
 export function fxSpreadClearingAccountCode(currency) {
@@ -62,6 +77,7 @@ export function accountTypeForCode(code) {
   if (code.startsWith('MERCHANT_SETTLEMENT:')) return 'liability';
   if (code.startsWith('SUSPENSE:')) return 'asset';
   if (code.startsWith('REVENUE:')) return 'revenue';
+  if (code.startsWith('EXPENSE:')) return 'expense';
   if (code.startsWith('CLEARING:')) return 'liability';
   if (code.startsWith('FX:GAIN:')) return 'revenue';
   if (code.startsWith('FX:LOSS:')) return 'expense';
@@ -75,7 +91,10 @@ export default {
   suspenseBankFundingAccountCode,
   suspenseBankPayoutAccountCode,
   suspenseMobileMoneyPayoutAccountCode,
+  providerChargeAccountCode,
+  suspenseCardSettlementAccountCode,
   feeRevenueAccountCode,
+  savingsInterestExpenseAccountCode,
   fxSpreadClearingAccountCode,
   merchantFeeClearingAccountCode,
   fxGainAccountCode,

@@ -31,7 +31,7 @@
         android:maxSdkVersion="32" />
 
     <application
-        android:label="Beelapay"
+        android:label="BeelaPay"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true">
@@ -48,6 +48,9 @@
             <meta-data
                 android:name="io.flutter.embedding.android.NormalTheme"
                 android:resource="@style/NormalTheme" />
+
+            <!-- app_links opens beelapay:// links. Flutter's own handler would open them a second time. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

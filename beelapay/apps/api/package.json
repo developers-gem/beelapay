@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "create-staff": "node scripts/create-staff.js",
     "test": "vitest run",
     "lint": "eslint . --ext .js",
     "format": "prettier --write ."

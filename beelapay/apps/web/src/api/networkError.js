@@ -63,14 +63,17 @@ export function describeNetworkError(error) {
       return make(NETWORK_FAILURE_KIND.TIMEOUT, 'The connection is too slow right now. Please check your internet and try again.');
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return make(NETWORK_FAILURE_KIND.OFFLINE, 'No connection to Beelapay right now. Check your internet connection and try again.');
+      return make(NETWORK_FAILURE_KIND.OFFLINE, 'No connection to BeelaPay right now. Check your internet connection and try again.');
     }
-    return make(NETWORK_FAILURE_KIND.OFFLINE, 'No connection to Beelapay right now. Check your internet connection and try again.');
+    return make(NETWORK_FAILURE_KIND.OFFLINE, 'No connection to BeelaPay right now. Check your internet connection and try again.');
   }
 
   const status = error.response.status;
   const serverMessage = extractServerMessage(error.response.data);
 
+  if (status === 401 && error.response.data?.error?.code === 'INCORRECT_PIN') {
+    return make(NETWORK_FAILURE_KIND.VALIDATION, serverMessage || 'Incorrect PIN.', { statusCode: status, serverMessage });
+  }
   if (status === 401) {
     return make(NETWORK_FAILURE_KIND.SESSION_EXPIRED, 'Your session has expired. Please log in again.', { statusCode: status, serverMessage });
   }
@@ -94,7 +97,7 @@ export function describeNetworkError(error) {
     });
   }
   if (status >= 500) {
-    return make(NETWORK_FAILURE_KIND.SERVER_UNAVAILABLE, 'Beelapay is temporarily unavailable. Please try again in a moment.', {
+    return make(NETWORK_FAILURE_KIND.SERVER_UNAVAILABLE, 'BeelaPay is temporarily unavailable. Please try again in a moment.', {
       statusCode: status,
       serverMessage,
     });

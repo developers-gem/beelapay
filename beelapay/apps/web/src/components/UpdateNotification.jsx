@@ -35,15 +35,15 @@ export function UpdateNotification() {
   return (
     <div
       role="status"
-      className="fixed inset-x-0 bottom-0 z-50 flex justify-center p-4"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center p-4"
       aria-live="polite"
     >
-      <div className="flex w-full max-w-md items-center gap-3 rounded-lg border border-navy-700 bg-navy-900 px-4 py-3 text-white shadow-overlay">
+      <div className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-lg border border-navy-700 bg-navy-900 px-4 py-3 text-white shadow-overlay">
         <div className="flex-1 text-sm">
           {needRefresh ? (
-            <p>A new version of Beelapay is available.</p>
+            <p>A new version of BeelaPay is available.</p>
           ) : (
-            <p>Beelapay is ready to work offline.</p>
+            <p>BeelaPay is ready to work offline.</p>
           )}
         </div>
         {needRefresh && (

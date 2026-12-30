@@ -4,9 +4,10 @@ import '../../../core/theme/beelapay_theme.dart';
 import '../../../core/widgets/beelapay_widgets.dart';
 import '../../../core/network/network_exception.dart';
 import '../application/payments_providers.dart';
+import 'bank_picker.dart';
 
 const _beneficiaryTypes = [
-  {'value': 'internal', 'label': 'Another Beelapay user'},
+  {'value': 'internal', 'label': 'Another BeelaPay user'},
   {'value': 'bank_ssipss', 'label': 'Bank account'},
   {'value': 'mobile_money_momo', 'label': 'Mobile money — MoMo'},
   {'value': 'mobile_money_mgurush', 'label': 'Mobile money — M-Gurush'},
@@ -168,7 +169,7 @@ class _AddBeneficiarySheetState extends State<_AddBeneficiarySheet> {
   final _labelController = TextEditingController();
   final _phoneController = TextEditingController();
   final _accountRefController = TextEditingController();
-  final _bankCodeController = TextEditingController();
+  String? _bankCode;
   final _currencyController = TextEditingController(text: 'SSP');
   bool _saving = false;
   String? _error;
@@ -176,6 +177,10 @@ class _AddBeneficiarySheetState extends State<_AddBeneficiarySheet> {
   Future<void> _save() async {
     if (_labelController.text.trim().isEmpty) {
       setState(() => _error = 'Give this beneficiary a label.');
+      return;
+    }
+    if (_type == 'bank_ssipss' && _bankCode == null) {
+      setState(() => _error = 'Choose a bank.');
       return;
     }
     setState(() {
@@ -189,7 +194,7 @@ class _AddBeneficiarySheetState extends State<_AddBeneficiarySheet> {
         _currencyController.text.trim().toUpperCase(),
         phone: _type == 'internal' ? _phoneController.text.trim() : null,
         accountRef: _type != 'internal' ? _accountRefController.text.trim() : null,
-        bankCode: _type == 'bank_ssipss' ? _bankCodeController.text.trim() : null,
+        bankCode: _type == 'bank_ssipss' ? _bankCode : null,
       ));
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
@@ -232,7 +237,7 @@ class _AddBeneficiarySheetState extends State<_AddBeneficiarySheet> {
                 ),
               ),
               if (_type == 'bank_ssipss')
-                TextField(controller: _bankCodeController, decoration: const InputDecoration(labelText: 'Bank code')),
+                BankPicker(value: _bankCode, onChanged: (code) => setState(() => _bankCode = code)),
             ],
             TextField(controller: _currencyController, decoration: const InputDecoration(labelText: 'Currency')),
             if (_error != null) ...[

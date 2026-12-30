@@ -8,9 +8,14 @@
   "scripts": {
     "test": "vitest run"
   },
+  "peerDependencies": {
+    "react": "^18.0.0"
+  },
   "exports": {
     ".": "./src/index.js",
     "./design-tokens": "./src/design-tokens.js",
-    "./format": "./src/format.js"
+    "./format": "./src/format.js",
+    "./bank-card": "./src/BankCard.jsx",
+    "./brand/*": "./brand/*"
   }
 }

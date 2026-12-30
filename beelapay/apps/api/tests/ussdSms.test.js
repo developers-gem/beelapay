@@ -72,6 +72,7 @@ vi.mock('../src/models/wallet.model.js', () => ({
     create: (data) => walletStore.create(data),
   },
 }));
+vi.mock('../src/models/platformSettings.model.js', async () => ({ PlatformSettings: (await import('./helpers/fakeCollection.js')).createFakeCollection() }));
 vi.mock('../src/models/family.model.js', () => ({
   Family: {
     findOne: (filter) => familyStore.findOne(filter),
@@ -228,6 +229,8 @@ beforeEach(async () => {
 });
 
 function tokenForRole(sub, roles) {
+  // requireAuth checks the live account, so staff need a record, not just a token.
+  if (!userStore._store.has(sub)) userStore._store.set(sub, { id: sub, _id: sub, phone: '+0000000000', roles, status: 'active' });
   return jwt.sign({ sub, phone: '+0000000000', roles, status: 'active' }, env.JWT_ACCESS_SECRET, { expiresIn: '15m' });
 }
 
@@ -306,7 +309,7 @@ describe('USSD session engine: welcome, registration, login (journeys 1-2)', () 
     const phone = nextPhone();
 
     const welcome = await dial(sessionId, phone);
-    expect(welcome.screen).toMatch(/^CON Welcome to Beelapay/);
+    expect(welcome.screen).toMatch(/^CON Welcome to BeelaPay/);
 
     const menu = await dial(sessionId, phone, '1');
     expect(menu.screen).toMatch(/Enter your full name/);
@@ -350,7 +353,7 @@ describe('USSD session engine: welcome, registration, login (journeys 1-2)', () 
     // a chance to pick "1. Register" again.
     const sessionId2 = nextSessionId();
     const welcomeAgain = await dial(sessionId2, phone);
-    expect(welcomeAgain.screen).toMatch(/Welcome back to Beelapay/);
+    expect(welcomeAgain.screen).toMatch(/Welcome back to BeelaPay/);
   });
 
   it('defends against two concurrent registration sessions racing for the same phone number', async () => {
@@ -387,7 +390,7 @@ describe('USSD session engine: welcome, registration, login (journeys 1-2)', () 
 
     const sessionId = nextSessionId();
     const welcome = await dial(sessionId, owner.phone);
-    expect(welcome.screen).toMatch(/Welcome back to Beelapay/);
+    expect(welcome.screen).toMatch(/Welcome back to BeelaPay/);
 
     const menu = await dial(sessionId, owner.phone, '1234');
     expect(menu.screen).toMatch(/1\. Balance/);
@@ -520,7 +523,7 @@ describe('Incorrect PINs, retry handling, and failed/duplicate USSD sessions', (
 
     const first = await dial(sessionId, owner.phone, '9'); // invalid
     expect(first.sessionStatus).toBe('active');
-    const second = await dial(sessionId, owner.phone, '8'); // invalid
+    const second = await dial(sessionId, owner.phone, '77'); // invalid
     expect(second.sessionStatus).toBe('active');
     const third = await dial(sessionId, owner.phone, 'x'); // invalid — 3rd strike
     expect(third.sessionStatus).toBe('aborted');
@@ -583,7 +586,7 @@ describe('Balance, history, beneficiaries, transfer, payment, PIN change, help (
     expect(list.screen).toMatch(/My Buddy/);
   });
 
-  it('transfers to another Beelapay user by phone number (journey 6, P2P leg)', async () => {
+  it('transfers to another BeelaPay user by phone number (journey 6, P2P leg)', async () => {
     const owner = await registerAndVerify();
     await setPin(owner.accessToken, '1234');
     const ownWallet = await createActiveWallet(owner.accessToken, 'SSP');
@@ -594,8 +597,8 @@ describe('Balance, history, beneficiaries, transfer, payment, PIN change, help (
 
     const sessionId = await loggedInSession(owner);
     await dial(sessionId, owner.phone, '4'); // Transfer
-    const phonePrompt = await dial(sessionId, owner.phone, '2'); // to another Beelapay user
-    expect(phonePrompt.screen).toMatch(/recipient's Beelapay phone number/);
+    const phonePrompt = await dial(sessionId, owner.phone, '2'); // to another BeelaPay user
+    expect(phonePrompt.screen).toMatch(/recipient's BeelaPay phone number/);
     await dial(sessionId, owner.phone, recipient.phone);
     await dial(sessionId, owner.phone, '75');
     const confirm = await dial(sessionId, owner.phone, '1234');
@@ -684,7 +687,7 @@ describe('Balance, history, beneficiaries, transfer, payment, PIN change, help (
 
     const sessionId = await loggedInSession(owner);
     const help = await dial(sessionId, owner.phone, '7');
-    expect(help.screen).toMatch(/Beelapay support/);
+    expect(help.screen).toMatch(/BeelaPay support/);
     expect(help.sessionStatus).toBe('completed');
   });
 });

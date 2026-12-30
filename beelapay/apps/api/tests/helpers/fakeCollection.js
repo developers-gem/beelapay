@@ -33,9 +33,12 @@ function getPath(obj, pathStr) {
 }
 
 function matchesValue(actual, expected) {
+  if (expected === null) return actual == null; // as in MongoDB, null also matches a missing field
   if (expected && typeof expected === 'object' && !Array.isArray(expected)) {
     if ('$ne' in expected) return actual !== expected.$ne;
     if ('$in' in expected) return expected.$in.includes(actual);
+    if ('$gte' in expected) return actual >= expected.$gte;
+    if ('$lte' in expected) return actual <= expected.$lte;
   }
   return actual === expected;
 }
@@ -139,6 +142,12 @@ export function createFakeCollection() {
       store.set(id, updated);
       return attachInstanceMethods(updated);
     },
+    async findOneAndUpdate(filter, update) {
+      const found = [...store.values()].find((doc) => matches(doc, filter));
+      if (!found) return null;
+      store.set(found.id, { ...found, ...stripOperators(update), updatedAt: new Date() });
+      return attachInstanceMethods(found);
+    },
     async updateMany(filter, update) {
       for (const [key, doc] of store.entries()) {
         if (matches(doc, filter)) {
@@ -148,6 +157,10 @@ export function createFakeCollection() {
     },
     async countDocuments(filter = {}) {
       return [...store.values()].filter((doc) => matches(doc, filter)).length;
+    },
+    async deleteOne(filter) {
+      const found = [...store.values()].find((doc) => matches(doc, filter));
+      if (found) store.delete(found.id);
     },
     async deleteMany() {
       store.clear();

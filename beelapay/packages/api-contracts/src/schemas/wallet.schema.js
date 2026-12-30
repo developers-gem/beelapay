@@ -24,6 +24,7 @@ export const transferRequestSchema = z.object({
   destinationWalletId: z.string().min(1),
   amountMinor: minorUnitsStringSchema,
   memo: z.string().trim().max(200).optional(),
+  pin: z.string().regex(/^\d{4,6}$/, 'PIN must be 4-6 digits'),
 });
 
 export const walletHistoryQuerySchema = z.object({

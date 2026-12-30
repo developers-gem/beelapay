@@ -16,7 +16,7 @@ class AuthApi {
   Future<Map<String, dynamic>> _deviceInfo() async => {
         'fingerprint': await _tokenStorage.readOrCreateDeviceFingerprint(),
         'platform': Platform.isIOS ? 'ios' : (Platform.isAndroid ? 'android' : 'unknown'),
-        'name': 'Beelapay mobile app',
+        'name': 'BeelaPay mobile app',
       };
 
   Future<Map<String, dynamic>> register({
@@ -88,8 +88,14 @@ class AuthApi {
     });
   }
 
-  Future<void> createPin(String pin) async {
-    await _client.dio.post('/auth/pin', data: {'pin': pin});
+  /// Replacing an existing PIN needs [currentPin], or a [resetCode] from
+  /// `requestOtp(purpose: 'pin_reset')` when it has been forgotten.
+  Future<void> createPin(String pin, {String? currentPin, String? resetCode}) async {
+    await _client.dio.post('/auth/pin', data: {
+      'pin': pin,
+      if (currentPin != null) 'currentPin': currentPin,
+      if (resetCode != null) 'resetCode': resetCode,
+    });
   }
 
   Future<bool> verifyPin(String pin) async {

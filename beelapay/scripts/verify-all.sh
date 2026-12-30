@@ -23,5 +23,10 @@ npm run test --workspace=apps/web
 echo "==> Web: production build"
 npm run build --workspace=apps/web
 
+echo "==> Website: lint, test, production build"
+npm run lint --workspace=apps/website
+npm run test --workspace=apps/website
+npm run build --workspace=apps/website
+
 echo
 echo "All checks passed."

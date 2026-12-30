@@ -7,6 +7,7 @@ import { useToast } from '../../components/Toast.jsx';
 import { useIdempotencyKey } from '../../hooks/useIdempotencyKey.js';
 import { fetchWallets } from '../wallet/wallet.api.js';
 import { resolvePaymentRequest } from '../merchants/merchants.api.js';
+import { PaymentCostNote } from './PaymentCostNote.jsx';
 import { initiatePayment, confirmPayment } from './payments.api.js';
 
 /**
@@ -27,9 +28,7 @@ export function QrPaymentsPage() {
   const [resolved, setResolved] = useState(null);
   const [sourceWalletId, setSourceWalletId] = useState('');
   const [openAmount, setOpenAmount] = useState('');
-  const [activePaymentId, setActivePaymentId] = useState(null);
-  const [activeAmountMinor, setActiveAmountMinor] = useState(null);
-  const [activeCurrency, setActiveCurrency] = useState(null);
+  const [activePayment, setActivePayment] = useState(null);
   const [pin, setPin] = useState('');
 
   const { data: wallets } = useQuery({ queryKey: ['wallets'], queryFn: fetchWallets });
@@ -55,20 +54,18 @@ export function QrPaymentsPage() {
       );
     },
     onSuccess: (payment) => {
-      setActivePaymentId(payment.id);
-      setActiveAmountMinor(payment.amountMinor);
-      setActiveCurrency(payment.currency);
+      setActivePayment(payment);
       showToast({ tone: 'info', title: 'Payment awaiting confirmation', message: 'Enter your transaction PIN to complete it.' });
     },
   });
 
   const confirm = useMutation({
-    mutationFn: () => confirmPayment(activePaymentId, pin),
+    mutationFn: () => confirmPayment(activePayment.id, pin),
     onSuccess: (payment) => {
       queryClient.invalidateQueries({ queryKey: ['wallets'] });
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       setPin('');
-      setActivePaymentId(null);
+      setActivePayment(null);
       setResolved(null);
       setCode('');
       resetIdempotencyKey();
@@ -85,7 +82,7 @@ export function QrPaymentsPage() {
       <h1 className="text-2xl font-semibold text-navy-900">QR payments</h1>
       <p className="mt-1 text-sm text-ink-500">Pay a merchant by entering the payment reference from their QR code or sales counter.</p>
 
-      {!activePaymentId && (
+      {!activePayment && (
         <div className="card mt-6 max-w-lg">
           <h2 className="text-lg font-semibold text-navy-900">Enter a payment reference</h2>
           <form
@@ -165,11 +162,12 @@ export function QrPaymentsPage() {
         </div>
       )}
 
-      {activePaymentId && (
+      {activePayment && (
         <div className="card mt-6 max-w-lg border border-amber-200 bg-amber-50">
           <p className="text-sm font-semibold text-ink-900">
-            Confirm {formatCurrency(activeAmountMinor, activeCurrency)} to {resolved?.merchantName} with your transaction PIN
+            Confirm {formatCurrency(activePayment.amountMinor, activePayment.currency)} to {resolved?.merchantName} with your transaction PIN
           </p>
+          <PaymentCostNote payment={activePayment} />
           <form
             className="mt-3 flex flex-wrap items-center gap-2"
             onSubmit={(e) => {

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDateTime } from '@beelapay/shared/format';
+import { displayToMinor, formatDateTime, minorToDisplay } from '@beelapay/shared/format';
 import { AppShell } from '../../components/AppShell.jsx';
 import { Button } from '../../components/Button.jsx';
+import { PlatformSettings } from './PlatformSettings.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { adminFetchProviderConfigs, adminSetProviderConfig } from '../payments/adminPayments.api.js';
@@ -40,9 +41,14 @@ export function AdminSystemConfigPage() {
     mutationFn: (provider) => {
       const draft = providerDrafts[provider] || {};
       const config = providerConfigs?.find((c) => c.provider === provider);
-      return adminSetProviderConfig(provider, draft.mode || config?.mode || 'success', draft.delayMs ? Number(draft.delayMs) : config?.delayMs);
+      return adminSetProviderConfig(provider, draft.mode || config?.mode || 'success', draft.delayMs ? Number(draft.delayMs) : config?.delayMs, {
+        // Only what was typed, so a sample charge isn't saved as if it were a real one.
+        ...(draft.SSP !== undefined && { SSP: displayToMinor(draft.SSP) }),
+        ...(draft.USD !== undefined && { USD: displayToMinor(draft.USD) }),
+      });
     },
-    onSuccess: () => {
+    onSuccess: (_data, provider) => {
+      setProviderDrafts((d) => ({ ...d, [provider]: undefined }));
       queryClient.invalidateQueries({ queryKey: ['admin-provider-configs'] });
       showToast({ tone: 'success', message: 'Provider configuration updated.' });
     },
@@ -68,16 +74,24 @@ export function AdminSystemConfigPage() {
   return (
     <AppShell>
       <h1 className="text-2xl font-semibold text-navy-900">System configuration</h1>
-      <p className="mt-1 text-sm text-ink-500">Live, environment-wide settings for the sandbox payment providers and the SMS gateway.</p>
+      <p className="mt-1 text-sm text-ink-500">Prices, interest, banks, and the test controls for payment providers and SMS.</p>
+
+      <PlatformSettings canOperate={canOperate} />
 
       <div className="card mt-6">
-        <h2 className="text-lg font-semibold text-navy-900">Payment provider simulation</h2>
+        <h2 className="text-lg font-semibold text-navy-900">Payment providers</h2>
+        <p className="mt-1 text-sm text-ink-500">
+          The charge is what the bank or provider itself takes for each payout. The customer pays it on top of the amount sent, and sees it before entering their PIN. A charge marked “Sample” is made up: replace it with the provider’s real price.
+        </p>
+        <div className="overflow-x-auto">
         <table className="mt-4 w-full text-sm">
           <thead className="text-left text-ink-500">
             <tr>
               <th className="pb-2">Provider</th>
               <th className="pb-2">Mode</th>
               <th className="pb-2">Delay (ms)</th>
+              <th className="pb-2">Charge (SSP)</th>
+              <th className="pb-2">Charge (USD)</th>
               <th className="pb-2">Last updated</th>
               {canOperate && <th className="pb-2">Action</th>}
             </tr>
@@ -115,6 +129,24 @@ export function AdminSystemConfigPage() {
                     c.delayMs
                   )}
                 </td>
+                {['SSP', 'USD'].map((currency) => (
+                  <td key={currency} className="py-2">
+                    {c.chargeIsSample?.[currency] && <span className="block text-xs text-ink-500">Sample</span>}
+                    {canOperate ? (
+                      <input
+                        className="input-field w-28"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        aria-label={`${c.provider} charge in ${currency}`}
+                        value={providerDrafts[c.provider]?.[currency] ?? minorToDisplay(c.chargeMinor?.[currency])}
+                        onChange={(e) => setProviderDrafts((d) => ({ ...d, [c.provider]: { ...d[c.provider], [currency]: e.target.value } }))}
+                      />
+                    ) : (
+                      minorToDisplay(c.chargeMinor?.[currency])
+                    )}
+                  </td>
+                ))}
                 <td className="py-2 text-ink-500">{formatDateTime(c.updatedAt)}</td>
                 {canOperate && (
                   <td className="py-2">
@@ -127,6 +159,7 @@ export function AdminSystemConfigPage() {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
 
       <div className="card mt-6">

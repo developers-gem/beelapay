@@ -27,7 +27,7 @@ are all covered.
 | 6 | Refresh-token rotation | `POST /auth/refresh` | Each refresh issues a new token and revokes the old one. |
 | 7 | Refresh-token reuse detection | `POST /auth/refresh` | Presenting an already-rotated token revokes the entire token family, forcing re-authentication everywhere. |
 | 8 | Forgot-password / recovery | `POST /auth/forgot-password`, `POST /auth/reset-password` | Never reveals whether a phone number is registered. A successful reset revokes every existing session. |
-| 9 | Transaction PIN | `POST /auth/pin`, `POST /auth/pin/verify` | Separate bcrypt hash and lockout counters from the login password. |
+| 9 | Transaction PIN | `POST /auth/pin`, `POST /auth/pin/verify` | Separate bcrypt hash and lockout counters from the login password. Replacing an existing PIN requires the current PIN, or a `pin_reset` code sent to the registered phone. |
 | 10 | Profile management | `GET /me`, `PATCH /me` | Legal name, email, preferred language. |
 | 11 | Device/session management | `GET /me/devices`, `DELETE /me/devices/:id` | Revoking a device also revokes every refresh token issued to it. |
 | 12 | Account status management | `POST /admin/users/:userId/status` | Restricted to `support`/`admin`/`super_admin`. |

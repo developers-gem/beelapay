@@ -12,7 +12,7 @@ import { ApiError } from '../../utils/ApiError.js';
  * brief items 3 and 8, and the security requirement "OTP expiry and
  * attempt limits".
  */
-export async function requestOtp({ userId, channel, destination, purpose }) {
+export async function requestOtp({ userId, channel, destination, purpose, newAccount = false }) {
   // Resend cooldown: checked in application code (rather than relying on a
   // query-level $gt filter) so this works identically whether Otp is backed
   // by a real MongoDB or the in-memory test fake.
@@ -42,11 +42,13 @@ export async function requestOtp({ userId, channel, destination, purpose }) {
   if (channel === 'phone') {
     await sendOtpSms({ userId, to: destination, code, ttlMinutes: Math.round(env.OTP_TTL_SECONDS / 60) });
   } else {
-    await sendEmail({ to: destination, subject: 'Your Beelapay verification code', body: code });
+    await sendEmail({ to: destination, subject: 'Your BeelaPay verification code', body: code });
   }
 
-  // Sandbox-only: never exposed in a production/staging response.
-  return { sent: true, devCode: otpAllowedInResponse() ? code : undefined };
+  // Showing a code for an account already in use would let anyone sign in to it,
+  // so a demo server only does it while a new customer is signing up.
+  const demoSignup = env.SHOW_SIGNUP_CODES === 'true' && newAccount && purpose === 'registration';
+  return { sent: true, devCode: otpAllowedInResponse() || demoSignup ? code : undefined };
 }
 
 export async function verifyOtp({ userId, purpose, code }) {

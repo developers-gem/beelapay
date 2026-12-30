@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext.jsx';
+import logoWhite from '@beelapay/shared/brand/logo-white.svg';
 import { NetworkStatusBanner } from './NetworkStatusBanner.jsx';
 
 const FINANCE_VIEWER_ROLES = ['finance_operator', 'compliance', 'admin', 'super_admin'];
@@ -14,6 +15,8 @@ const ADMIN_PORTAL_ROLES = [
   'merchant_operator',
 ];
 const KYC_REVIEWER_ROLES = ['compliance', 'admin', 'super_admin'];
+const CARD_VIEWER_ROLES = ['finance_operator', 'finance_approver', 'compliance', 'support', 'admin', 'super_admin'];
+const ENQUIRY_ROLES = ['support', 'admin', 'super_admin'];
 const AUDIT_VIEWER_ROLES = ['compliance', 'admin', 'super_admin'];
 
 /**
@@ -38,6 +41,8 @@ function buildNavSections(user) {
       items: [
         { to: '/', label: 'Dashboard', end: true },
         { to: '/wallet', label: 'Wallets' },
+        { to: '/cards', label: 'Cards' },
+        { to: '/savings', label: 'Savings for a child' },
         { to: '/payments', label: 'Transfers' },
         { to: '/beneficiaries', label: 'Beneficiaries' },
         { to: '/transactions', label: 'Transaction history' },
@@ -75,8 +80,10 @@ function buildNavSections(user) {
       adminItems.push({ to: '/admin/ledger', label: 'Ledger inspection' });
       adminItems.push({ to: '/admin/reconciliation', label: 'Reconciliation' });
     }
+    if (has(CARD_VIEWER_ROLES)) adminItems.push({ to: '/admin/cards', label: 'Cards' });
     adminItems.push({ to: '/admin/approvals', label: 'Approvals queue' });
     adminItems.push({ to: '/admin/risk-alerts', label: 'Risk alerts' });
+    if (has(ENQUIRY_ROLES)) adminItems.push({ to: '/admin/enquiries', label: 'Website enquiries' });
     if (isAuditViewer) adminItems.push({ to: '/admin/audit-logs', label: 'Audit logs' });
     if (isFinanceViewer) adminItems.push({ to: '/admin/system-config', label: 'System configuration' });
     sections.push({ label: 'Administration', items: adminItems });
@@ -87,12 +94,7 @@ function buildNavSections(user) {
 
 function Logo() {
   return (
-    <div className="flex items-center gap-2">
-      <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gradient-to-br from-emerald-400 to-teal-500 text-xs font-bold text-navy-950" aria-hidden="true">
-        B
-      </span>
-      <span className="text-lg font-semibold tracking-tight text-white">Beelapay</span>
-    </div>
+    <img src={logoWhite} alt="BeelaPay" className="h-8 w-auto" />
   );
 }
 
@@ -185,10 +187,10 @@ function BottomNav({ onOpenMore }) {
 
 function SidebarNav({ sections, onNavigate }) {
   return (
-    <nav aria-label="Primary" className="flex flex-col gap-6 overflow-y-auto px-4 py-6">
+    <nav aria-label="Primary" className="flex h-full flex-col gap-6 overflow-y-auto px-4 py-6">
       {sections.map((section) => (
         <div key={section.label}>
-          <p className="px-2 text-xs font-semibold uppercase tracking-wide text-ink-400">{section.label}</p>
+          <p className="px-2 text-xs font-semibold uppercase tracking-wide text-ink-300">{section.label}</p>
           <ul className="mt-2 flex flex-col gap-0.5">
             {section.items.map((item) => (
               <li key={item.to}>

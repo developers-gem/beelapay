@@ -1,9 +1,10 @@
 import mongoose from 'mongoose';
 import { env } from './env.js';
 import { logger } from './logger.js';
+import dns from "dns";
 
-import dns from "dns"
 dns.setServers(["1.1.1.1", "8.8.8.8"])
+
 mongoose.set('strictQuery', true);
 
 export async function connectMongo() {

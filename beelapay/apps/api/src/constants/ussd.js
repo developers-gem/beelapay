@@ -53,6 +53,7 @@ export const USSD_FLOW = Object.freeze({
   PAYMENT: 'payment', // 7. Payment (to a merchant short code)
   PIN_CHANGE: 'pin_change', // 9. PIN change
   HELP: 'help', // 10. Help and support
+  FREEZE_CARD: 'freeze_card', // 11. Freeze a lost BeelaPay Card
 });
 
 export default {

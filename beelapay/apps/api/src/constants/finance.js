@@ -7,6 +7,9 @@ export const WALLET_STATUS = Object.freeze({
   ARCHIVED: 'archived',
 });
 
+/** Who placed a freeze. An admin freeze can only be lifted by an admin; a customer can lift only their own. */
+export const WALLET_FROZEN_BY = Object.freeze({ CUSTOMER: 'customer', ADMIN: 'admin' });
+
 export const WALLET_TRANSITIONS = Object.freeze({
   [WALLET_STATUS.PENDING]: [WALLET_STATUS.ACTIVE],
   [WALLET_STATUS.ACTIVE]: [WALLET_STATUS.FROZEN, WALLET_STATUS.CLOSED],
@@ -24,6 +27,7 @@ export const WALLET_VISIBILITY = Object.freeze({
 export const WALLET_OWNER_TYPE = Object.freeze({
   USER: 'user', // an individual's own wallet (master's own private wallet, an attached account's private wallet, or a standalone customer)
   FAMILY: 'family', // the family's shared wallet
+  SAVINGS: 'savings', // a child's savings, owned by the adult who opened them (ownerUserId) — see modules/savings
 });
 
 export const FAMILY_MEMBER_ROLE = Object.freeze({
@@ -66,15 +70,12 @@ export const FX_QUOTE_VALIDITY_SECONDS = 60;
 export const FX_LOCKED_QUOTE_VALIDITY_SECONDS = 120;
 export const FX_RATE_STALE_AFTER_SECONDS = 300;
 
-/** Illustrative placeholder spread/fee config — see 04_Financial_Ledger_Design.md Section 9: "Real fee schedules and real FX spread values... represented as configurable, non-zero placeholders... not as asserted production figures." */
-export const FX_DEFAULT_SPREAD_BPS = 100; // 1% spread applied against the mid rate, in Beelapay's favor
-export const FX_DEFAULT_FEE_MINOR = Object.freeze({
-  SSP: '5000', // 50.00 SSP flat fee
-  USD: '50', // 0.50 USD flat fee
-});
+/** Illustrative placeholder spread — see 04_Financial_Ledger_Design.md Section 9: "Real fee schedules and real FX spread values... represented as configurable, non-zero placeholders... not as asserted production figures." */
+export const FX_DEFAULT_SPREAD_BPS = 100; // 1% spread applied against the mid rate, in BeelaPay's favor
 
 export default {
   WALLET_STATUS,
+  WALLET_FROZEN_BY,
   WALLET_TRANSITIONS,
   WALLET_VISIBILITY,
   WALLET_OWNER_TYPE,
@@ -88,5 +89,4 @@ export default {
   FX_LOCKED_QUOTE_VALIDITY_SECONDS,
   FX_RATE_STALE_AFTER_SECONDS,
   FX_DEFAULT_SPREAD_BPS,
-  FX_DEFAULT_FEE_MINOR,
 };

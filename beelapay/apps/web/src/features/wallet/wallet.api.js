@@ -45,10 +45,10 @@ function newIdempotencyKey() {
   return `web-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export async function transferFromWallet(walletId, { destinationWalletId, amountMinor, memo }) {
+export async function transferFromWallet(walletId, { destinationWalletId, amountMinor, memo, pin }) {
   const { data } = await apiClient.post(
     `/wallets/${walletId}/transfers`,
-    { destinationWalletId, amountMinor, memo },
+    { destinationWalletId, amountMinor, memo, pin },
     { headers: { 'Idempotency-Key': newIdempotencyKey() } },
   );
   return data;

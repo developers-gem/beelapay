@@ -95,7 +95,7 @@ export async function initiateDeposit({ walletId, amountMinor, rail, idempotency
   // Fast-path idempotency (postJournal's own idempotency key below is the
   // non-bypassable guard; this short-circuits an exact retry before it
   // re-runs provider-config/compliance logic at all).
-  const existing = await Payment.findOne({ idempotencyKey, type: PAYMENT_TYPE.WALLET_DEPOSIT });
+  const existing = await Payment.findOne({ idempotencyKey, initiatedByUserId: ctx.actor.sub, type: PAYMENT_TYPE.WALLET_DEPOSIT });
   if (existing) return serializeDeposit(existing);
 
   const payment = await Payment.create({

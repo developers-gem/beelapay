@@ -76,6 +76,7 @@ vi.mock('../src/models/wallet.model.js', () => ({
     create: (data) => walletStore.create(data),
   },
 }));
+vi.mock('../src/models/platformSettings.model.js', async () => ({ PlatformSettings: (await import('./helpers/fakeCollection.js')).createFakeCollection() }));
 vi.mock('../src/models/identityDocument.model.js', () => ({
   IdentityDocument: {
     findOne: (filter) => identityDocumentStore.findOne(filter),
@@ -165,6 +166,8 @@ beforeEach(async () => {
 });
 
 function tokenForRole(sub, roles) {
+  // requireAuth checks the live account, so staff need a record, not just a token.
+  if (!userStore._store.has(sub)) userStore._store.set(sub, { id: sub, _id: sub, phone: '+0000000000', roles, status: 'active' });
   return jwt.sign({ sub, phone: '+0000000000', roles, status: 'active' }, env.JWT_ACCESS_SECRET, { expiresIn: '15m' });
 }
 
@@ -457,6 +460,25 @@ describe('Reconciliation (Module M11)', () => {
     const header = 'reference,amount,currency,date,description';
     return [header, ...rows].join('\n');
   }
+
+  it('matches a payout against the net amount the provider was told to send', async () => {
+    const payout = (providerRef, amountMinor) =>
+      paymentStore.create({ status: 'settled', type: 'external_payout', rail: providerName, providerRef, amountMinor, feeMinor: '10000', currency: 'SSP', updatedAt: new Date() });
+    await payout('MGR-NET-1', '100000');
+    await payout('MGR-OTHER', '200000');
+
+    const imported = await request(app)
+      .post('/api/v1/admin/reconciliation/batches')
+      .set('Authorization', `Bearer ${tokenForRole('finance-op', ['finance_operator'])}`)
+      .send({
+        source: 'provider_statement',
+        providerName,
+        fileName: 'net.csv',
+        csvContent: csvOf([`MGR-NET-1,900.00,SSP,${today},by reference`, `UNKNOWN,1900.00,SSP,${today},by amount`]),
+      });
+    expect(imported.status).toBe(201);
+    expect(imported.body.matchedCount).toBe(2);
+  });
 
   it('matches by exact reference, matches by amount+currency+date-tolerance, flags an ambiguous case and a reference-with-mismatched-currency case, and leaves a true unmatched row for the queue', async () => {
     const refMatch = await paymentStore.create({

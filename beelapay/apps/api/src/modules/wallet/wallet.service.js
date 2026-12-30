@@ -11,10 +11,15 @@ import { toMinorUnits, fromMinorUnits } from '@beelapay/financial-core/src/money
 import { Wallet } from '../../models/wallet.model.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { recordAudit } from '../../utils/audit.js';
+import { monthOf, previousMonth } from '../../utils/months.js';
 import { assertCurrencyActive, isWalletOperationActive } from '../../config/countryConfig.js';
-import { WALLET_STATUS, WALLET_TRANSITIONS, WALLET_VISIBILITY, WALLET_OWNER_TYPE } from '../../constants/finance.js';
+import { WALLET_STATUS, WALLET_TRANSITIONS, WALLET_VISIBILITY, WALLET_OWNER_TYPE, WALLET_FROZEN_BY, FAMILY_MEMBER_ROLE } from '../../constants/finance.js';
 import * as walletLimits from './walletLimits.js';
 import * as familyAuthz from '../family/familyAuthorization.js';
+import * as pinService from '../auth/pin.service.js';
+import { isOwnOrFamilyWallet, quoteOneTimeFee } from '../payments/oneTimeFee.js';
+import { screenPayment } from '../payments/complianceScreening.js';
+import { COMPLIANCE_SCREENING_STATUS } from '../../constants/payments.js';
 
 function assertWalletOperationActive(op) {
   if (!isWalletOperationActive(op)) {
@@ -45,6 +50,7 @@ export function serializeWallet(wallet) {
     activatedAt: wallet.activatedAt,
     frozenAt: wallet.frozenAt,
     frozenReason: wallet.frozenReason,
+    frozenBy: wallet.frozenBy ?? null,
     closedAt: wallet.closedAt,
   };
 }
@@ -88,6 +94,34 @@ export async function createPersonalWallet({ userId, currency, label }, ctx) {
   return serializeWallet(wallet);
 }
 
+/** Opens a child's savings. Active at once: it is the owner's own act, and nothing can be paid out of it. */
+export async function createSavingsWallet({ userId, currency, savings }, ctx) {
+  assertCurrencyActive(currency);
+  assertWalletOperationActive('create');
+  const wallet = await Wallet.create({
+    ownerType: WALLET_OWNER_TYPE.SAVINGS,
+    ownerUserId: userId,
+    visibility: WALLET_VISIBILITY.PRIVATE,
+    currency,
+    status: WALLET_STATUS.ACTIVE,
+    activatedAt: new Date(),
+    label: `${savings.childName} – ${savings.goalName}`,
+    savings,
+    interestPaidThrough: previousMonth(monthOf(new Date())),
+  });
+  await ensureWalletBalanceRow(wallet.id, currency);
+  await getOrCreateAccount({ code: walletAccountCode(wallet.id, currency), type: 'liability', currency, ownerType: 'customer', ownerId: wallet.id });
+  await recordAudit({
+    actor: ctx.actor,
+    action: 'savings.created',
+    entityType: 'Wallet',
+    entityId: wallet.id,
+    correlationId: ctx.correlationId,
+    after: serializeWallet(wallet),
+  });
+  return wallet;
+}
+
 /** Creates the family's shared wallet — called once by family.service.js when a family is created or a shared wallet is first requested. */
 export async function createSharedWallet({ familyId, currency }, ctx) {
   assertCurrencyActive(currency);
@@ -126,7 +160,7 @@ async function loadWalletOr404(walletId) {
 
 /** Authorization: does this actor have ANY access to this wallet at all (view-level)? Never grants a master access to an attached member's private wallet. */
 export async function assertCanViewWallet(wallet, actor) {
-  if (wallet.ownerType === WALLET_OWNER_TYPE.USER) {
+  if (wallet.ownerType !== WALLET_OWNER_TYPE.FAMILY) {
     if (String(wallet.ownerUserId) === String(actor.sub)) return;
     throw ApiError.forbidden('You do not have access to this wallet');
   }
@@ -134,11 +168,27 @@ export async function assertCanViewWallet(wallet, actor) {
   await familyAuthz.assertFamilyMembership(wallet.familyId, actor.sub, { requirePermission: 'view' });
 }
 
+/** Authorization for changing a wallet's status: the owner of a private wallet, or the family master for a shared wallet. View access is not enough. */
+async function assertCanManageWallet(wallet, actor) {
+  if (wallet.ownerType !== WALLET_OWNER_TYPE.FAMILY) {
+    await assertCanViewWallet(wallet, actor);
+    return;
+  }
+  const member = await familyAuthz.assertFamilyMembership(wallet.familyId, actor.sub);
+  if (member.role !== FAMILY_MEMBER_ROLE.MASTER) {
+    throw ApiError.forbidden("Only the master account holder can change the shared wallet's status");
+  }
+}
+
 export async function activateWallet(walletId, ctx) {
   assertWalletOperationActive('activate');
   const wallet = await loadWalletOr404(walletId);
-  await assertCanViewWallet(wallet, ctx.actor);
-  assertTransition(wallet, WALLET_STATUS.ACTIVE);
+  await assertCanManageWallet(wallet, ctx.actor);
+  // Only a new wallet: frozen -> active is also a legal transition, but must
+  // go through unfreezeWallet, which checks who placed the freeze.
+  if (wallet.status !== WALLET_STATUS.PENDING) {
+    throw ApiError.conflict(`Cannot activate a wallet that is "${wallet.status}"`);
+  }
   const before = serializeWallet(wallet);
   wallet.status = WALLET_STATUS.ACTIVE;
   wallet.activatedAt = new Date();
@@ -170,13 +220,18 @@ export async function freezeWallet(walletId, { reason }, ctx, { skipOwnershipChe
   // runs — an admin actor is never the wallet's owner or family member, so
   // the ownership check does not apply to that already-authorized path.
   if (!skipOwnershipCheck) {
-    await assertCanViewWallet(wallet, ctx.actor);
+    await assertCanManageWallet(wallet, ctx.actor);
   }
-  assertTransition(wallet, WALLET_STATUS.FROZEN);
+  // An admin freeze takes over a customer's own freeze; otherwise a customer
+  // could self-freeze first and later lift it, sidestepping the admin.
+  const takesOverCustomerFreeze =
+    skipOwnershipCheck && wallet.status === WALLET_STATUS.FROZEN && wallet.frozenBy === WALLET_FROZEN_BY.CUSTOMER;
+  if (!takesOverCustomerFreeze) assertTransition(wallet, WALLET_STATUS.FROZEN);
   const before = serializeWallet(wallet);
   wallet.status = WALLET_STATUS.FROZEN;
   wallet.frozenAt = new Date();
   wallet.frozenReason = reason;
+  wallet.frozenBy = skipOwnershipCheck ? WALLET_FROZEN_BY.ADMIN : WALLET_FROZEN_BY.CUSTOMER;
   await wallet.save();
   await recordAudit({
     actor: ctx.actor,
@@ -197,13 +252,18 @@ export async function unfreezeWallet(walletId, ctx, { skipOwnershipCheck = false
   // freezeWallet() above: this ownership/family-membership check was
   // missing here too, with the same admin-caller exception.
   if (!skipOwnershipCheck) {
-    await assertCanViewWallet(wallet, ctx.actor);
+    await assertCanManageWallet(wallet, ctx.actor);
   }
   assertTransition(wallet, WALLET_STATUS.ACTIVE);
+  // Fails closed: a freeze with no recorded origin is treated as an admin's.
+  if (!skipOwnershipCheck && wallet.frozenBy !== WALLET_FROZEN_BY.CUSTOMER) {
+    throw ApiError.forbidden('This wallet was frozen by BeelaPay. Please contact support.');
+  }
   const before = serializeWallet(wallet);
   wallet.status = WALLET_STATUS.ACTIVE;
   wallet.frozenAt = null;
   wallet.frozenReason = null;
+  wallet.frozenBy = null;
   await wallet.save();
   await recordAudit({
     actor: ctx.actor,
@@ -272,6 +332,7 @@ export async function getHistory(walletId, actor, { limit, before }) {
       transactionState: row.transaction_state,
       correlationId: row.correlation_id,
       externalReference: row.external_reference,
+      description: ['fee', 'interest'].includes(row.transaction_type) ? (row.metadata?.memo ?? null) : null,
       createdAt: row.created_at,
     })),
   };
@@ -287,7 +348,7 @@ export async function getHistory(walletId, actor, { limit, before }) {
  * lock, so this pre-check is a fast-fail, not the sole guard).
  */
 export async function transferBetweenWallets(
-  { sourceWalletId, destinationWalletId, amountMinor, memo, idempotencyKey },
+  { sourceWalletId, destinationWalletId, amountMinor, memo, pin, idempotencyKey },
   ctx,
 ) {
   assertWalletOperationActive('transfer_internal');
@@ -324,6 +385,25 @@ export async function transferBetweenWallets(
     throw ApiError.forbidden('You do not have access to this wallet');
   }
 
+  // A child's savings only ever go back to the adult who put them there.
+  if (
+    source.ownerType === WALLET_OWNER_TYPE.SAVINGS &&
+    (destination.ownerType !== WALLET_OWNER_TYPE.USER || String(destination.ownerUserId) !== String(ctx.actor.sub))
+  ) {
+    throw ApiError.conflict("Money in a child's savings can only be moved to your own wallet");
+  }
+
+  // This endpoint has no step that shows a fee before the PIN, so a payment
+  // that would carry the one-time fee must go through /payments, which does.
+  if (!(await isOwnOrFamilyWallet(destination, ctx.actor.sub)) && (await quoteOneTimeFee(ctx.actor.sub, source.currency)) !== '0') {
+    throw ApiError.conflict('Your first payment has a one-time fee. Please send it from the Payments page, where you can see the total first.', {
+      code: 'ONE_TIME_FEE_DUE',
+    });
+  }
+
+  // Automatic saving was agreed to with a PIN when it was set up (savingsPlan.service.js).
+  if (!ctx.standingInstruction) await pinService.verifyPin(ctx.actor.sub, pin, ctx);
+
   await walletLimits.assertWithinLimits({
     walletId: source.id,
     currency: source.currency,
@@ -331,6 +411,23 @@ export async function transferBetweenWallets(
     monthlyLimitMinor: effectiveMonthlyLimit,
     amountMinorUnits,
   });
+
+  // This endpoint settles immediately and has no "under review" state, so
+  // anything screening flags must go through /payments, which does.
+  const screening = screenPayment({ amountMinor, currency: source.currency, memo });
+  if (screening.status !== COMPLIANCE_SCREENING_STATUS.CLEAR) {
+    await recordAudit({
+      actor: ctx.actor,
+      action: 'wallet.transfer_blocked_by_screening',
+      entityType: 'Wallet',
+      entityId: source.id,
+      correlationId: ctx.correlationId,
+      after: { destinationWalletId, amountMinor, currency: source.currency, reason: screening.reason },
+    });
+    throw ApiError.conflict('This transfer needs a compliance review. Please send it from the Payments page instead.', {
+      code: 'COMPLIANCE_REVIEW_REQUIRED',
+    });
+  }
 
   const result = await postJournal({
     type: 'transfer',
@@ -383,6 +480,7 @@ export { toMinorUnits, loadWalletOr404 };
 export default {
   createPersonalWallet,
   createSharedWallet,
+  createSavingsWallet,
   assertCanViewWallet,
   activateWallet,
   freezeWallet,

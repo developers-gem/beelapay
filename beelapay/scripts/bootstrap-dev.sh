@@ -9,7 +9,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-for app in apps/api apps/web apps/mobile; do
+for app in apps/api apps/web apps/website apps/mobile; do
   if [ -f "$app/.env.example" ] && [ ! -f "$app/.env" ]; then
     cp "$app/.env.example" "$app/.env"
     echo "Created $app/.env from .env.example"
@@ -30,6 +30,7 @@ Next steps:
      npm run dev:api
   4. Start the web app (separate terminal):
      npm run dev:web
+     npm run dev:website   # public website, http://localhost:5174
   5. (Flutter) apps/mobile requires the Flutter SDK installed locally —
      see apps/mobile/README.md for its own setup and verification status.
 EOF

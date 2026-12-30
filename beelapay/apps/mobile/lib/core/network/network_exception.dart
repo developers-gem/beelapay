@@ -44,6 +44,7 @@ NetworkFailure describeNetworkError(Object error) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
+      case DioExceptionType.transformTimeout:
         return const NetworkFailure(
           NetworkFailureKind.timeout,
           'The connection is too slow right now. Please check your internet and try again.',
@@ -51,7 +52,7 @@ NetworkFailure describeNetworkError(Object error) {
       case DioExceptionType.connectionError:
         return const NetworkFailure(
           NetworkFailureKind.offline,
-          'No connection to Beelapay right now. Check your internet connection and try again.',
+          'No connection to BeelaPay right now. Check your internet connection and try again.',
         );
       case DioExceptionType.badCertificate:
         return const NetworkFailure(
@@ -63,6 +64,14 @@ NetworkFailure describeNetworkError(Object error) {
       case DioExceptionType.badResponse:
         final status = error.response?.statusCode ?? 0;
         final serverMessage = _extractServerMessage(error.response?.data);
+        if (status == 401 && isIncorrectPin(error)) {
+          return NetworkFailure(
+            NetworkFailureKind.validation,
+            serverMessage ?? 'Incorrect PIN.',
+            statusCode: status,
+            serverMessage: serverMessage,
+          );
+        }
         if (status == 401) {
           return NetworkFailure(
             NetworkFailureKind.sessionExpired,
@@ -106,7 +115,7 @@ NetworkFailure describeNetworkError(Object error) {
         if (status >= 500) {
           return NetworkFailure(
             NetworkFailureKind.serverUnavailable,
-            'Beelapay is temporarily unavailable. Please try again in a moment.',
+            'BeelaPay is temporarily unavailable. Please try again in a moment.',
             statusCode: status,
             serverMessage: serverMessage,
           );
@@ -120,7 +129,7 @@ NetworkFailure describeNetworkError(Object error) {
       case DioExceptionType.unknown:
         return const NetworkFailure(
           NetworkFailureKind.offline,
-          'No connection to Beelapay right now. Check your internet connection and try again.',
+          'No connection to BeelaPay right now. Check your internet connection and try again.',
         );
     }
   }
@@ -128,7 +137,17 @@ NetworkFailure describeNetworkError(Object error) {
   return NetworkFailure(NetworkFailureKind.unknown, error.toString());
 }
 
+/// A mistyped PIN is also a 401, but the session itself is still valid.
+bool isIncorrectPin(DioException error) {
+  final data = error.response?.data;
+  return data is Map && data['error'] is Map && data['error']['code'] == 'INCORRECT_PIN';
+}
+
 String? _extractServerMessage(dynamic data) {
+  // The API's standard shape: { error: { code, message, ... } }.
+  if (data is Map && data['error'] is Map && data['error']['message'] is String) {
+    return data['error']['message'] as String;
+  }
   if (data is Map && data['message'] is String) return data['message'] as String;
   if (data is Map && data['error'] is String) return data['error'] as String;
   return null;

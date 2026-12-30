@@ -12,6 +12,8 @@ export async function fetchBeneficiaries() {
   return data.beneficiaries;
 }
 
+export const fetchBanks = () => apiClient.get('/beneficiaries/banks').then((r) => r.data.banks);
+
 export async function createBeneficiary(body) {
   const { data } = await apiClient.post('/beneficiaries', body);
   return data;

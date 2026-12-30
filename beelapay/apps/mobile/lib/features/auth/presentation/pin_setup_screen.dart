@@ -25,6 +25,51 @@ class _PinSetupScreenState extends ConsumerState<PinSetupScreen> {
   String? _firstEntry;
   bool _submitting = false;
   String? _error;
+  String? _info;
+
+  // Changing a PIN needs the current one, or a texted reset code if it was
+  // forgotten. A plain text field, because PINs set on the web can be up to
+  // six digits long.
+  final _proofController = TextEditingController();
+  bool _proofEntered = false;
+  bool _isResetting = false;
+
+  @override
+  void dispose() {
+    _proofController.dispose();
+    super.dispose();
+  }
+
+  void _submitProof() {
+    final pattern = _isResetting ? RegExp(r'^\d{6}$') : RegExp(r'^\d{4,6}$');
+    if (!pattern.hasMatch(_proofController.text)) {
+      setState(() => _error = _isResetting ? 'Enter the 6-digit code.' : 'Enter your current PIN.');
+      return;
+    }
+    setState(() {
+      _proofEntered = true;
+      _error = null;
+      _info = null;
+    });
+  }
+
+  Future<void> _requestResetCode() async {
+    final phone = ref.read(authControllerProvider).profile?['phone'] as String?;
+    if (phone == null) return;
+    try {
+      final result = await ref.read(authApiProvider).requestOtp(phone: phone, purpose: 'pin_reset');
+      if (!mounted) return;
+      _proofController.clear();
+      setState(() {
+        _isResetting = true;
+        _error = null;
+        final devCode = result['devCode'];
+        _info = 'We sent a code to your phone.${devCode != null ? ' Sandbox code: $devCode' : ''}';
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = describeNetworkError(error).message);
+    }
+  }
   final _confirmKey = GlobalKey<PinDotsInputState>();
 
   void _onFirstEntered(String pin) {
@@ -44,7 +89,11 @@ class _PinSetupScreenState extends ConsumerState<PinSetupScreen> {
     }
     setState(() => _submitting = true);
     try {
-      await ref.read(authApiProvider).createPin(confirmPin);
+      await ref.read(authApiProvider).createPin(
+            confirmPin,
+            currentPin: widget.isChange && !_isResetting ? _proofController.text : null,
+            resetCode: widget.isChange && _isResetting ? _proofController.text : null,
+          );
       ref.read(appLockControllerProvider.notifier).unlockForFreshSession();
       if (mounted) {
         if (widget.isChange) {
@@ -54,7 +103,13 @@ class _PinSetupScreenState extends ConsumerState<PinSetupScreen> {
         }
       }
     } catch (error) {
-      setState(() => _error = describeNetworkError(error).message);
+      if (!mounted) return;
+      _proofController.clear();
+      setState(() {
+        _error = describeNetworkError(error).message;
+        _firstEntry = null;
+        _proofEntered = false;
+      });
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -62,6 +117,7 @@ class _PinSetupScreenState extends ConsumerState<PinSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.isChange && !_proofEntered) return _buildProofStep(context);
     final step = _firstEntry == null ? 1 : 2;
     return Scaffold(
       appBar: widget.isChange ? AppBar(title: const Text('Change transaction PIN')) : null,
@@ -104,6 +160,40 @@ class _PinSetupScreenState extends ConsumerState<PinSetupScreen> {
                   child: const Text('Start over'),
                 ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProofStep(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Change transaction PIN')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_info != null) ...[Text(_info!, textAlign: TextAlign.center), const SizedBox(height: 16)],
+              TextField(
+                controller: _proofController,
+                autofocus: true,
+                obscureText: !_isResetting,
+                maxLength: 6,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: _isResetting ? 'Reset code' : 'Current PIN', counterText: ''),
+                onSubmitted: (_) => _submitProof(),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 16),
+                Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: BeelapayColors.danger)),
+              ],
+              const SizedBox(height: 24),
+              PrimaryButton(label: 'Continue', onPressed: _submitProof),
+              if (!_isResetting)
+                TextButton(onPressed: _requestResetCode, child: const Text('Forgot your PIN?')),
             ],
           ),
         ),

@@ -147,3 +147,15 @@ export async function adminFetchInternalLedgerReconciliation() {
   const { data } = await apiClient.get('/admin/reconciliation/internal-ledger');
   return data;
 }
+
+// --- Website enquiries --------------------------------------------------------
+
+export async function adminFetchEnquiries({ status } = {}) {
+  const { data } = await apiClient.get('/admin/enquiries', { params: { status } });
+  return data.enquiries;
+}
+
+export async function adminSetEnquiryStatus(id, status) {
+  const { data } = await apiClient.patch(`/admin/enquiries/${id}`, { status });
+  return data;
+}

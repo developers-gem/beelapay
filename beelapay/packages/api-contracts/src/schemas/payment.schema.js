@@ -66,9 +66,13 @@ export const deadLetterRecoveryRequestSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 
+/** Capped so a slip of the keyboard can't charge customers a fortune. */
+const chargeSchema = z.string().regex(/^(0|[1-9]\d{0,8})$/, 'Must be a whole number of minor units, up to 9 digits');
+
 export const providerConfigRequestSchema = z.object({
   mode: z.enum(['success', 'failure', 'timeout', 'delayed', 'duplicate_callback', 'invalid_callback', 'outage']),
   delayMs: z.coerce.number().int().min(0).max(60000).optional(),
+  chargeMinor: z.object({ SSP: chargeSchema, USD: chargeSchema }).partial().strict().optional(),
 });
 
 export const paymentListQuerySchema = z.object({

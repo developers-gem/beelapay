@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/utils/money_format.dart';
 import '../../wallet/application/wallet_providers.dart';
 import '../application/fx_providers.dart';
 
@@ -155,8 +156,8 @@ class _FxScreenState extends ConsumerState<FxScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Rate (incl. spread): ${_quote!['effectiveRate']}'),
-                    Text('Fee: ${_quote!['feeMinor']} (${_quote!['sourceCurrency']} minor units)'),
-                    Text("You'll receive: ${_quote!['targetAmountMinor']} (${_quote!['targetCurrency']} minor units)"),
+                    Text('Fee: ${minorToDisplay(_quote!['feeMinor'] as String?)} ${_quote!['sourceCurrency']}'),
+                    Text("You'll receive: ${minorToDisplay(_quote!['targetAmountMinor'] as String?)} ${_quote!['targetCurrency']}"),
                     Text('Status: ${_quote!['status']}'),
                     const SizedBox(height: 12),
                     if (_quote!['status'] == 'active')

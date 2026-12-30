@@ -27,3 +27,26 @@ describe('GET /api/v1/health', () => {
     expect(res.headers['x-correlation-id']).toBeTruthy();
   });
 });
+
+describe('GET /api/docs', () => {
+  it('serves the API documentation (the spec must parse with the server\'s own YAML reader)', async () => {
+    const res = await request(app).get('/api/docs/');
+    expect(res.status).toBe(200);
+  });
+});
+
+describe('errorHandler', () => {
+  it('answers 404, not 500, when an address holds something that is not an id', async () => {
+    const { default: mongoose } = await import('mongoose');
+    const { errorHandler } = await import('../src/middleware/errorHandler.js');
+    let castError;
+    try {
+      new mongoose.Query().cast(mongoose.model('Probe', new mongoose.Schema({})), { _id: 'abc' });
+    } catch (err) {
+      castError = err;
+    }
+    const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
+    errorHandler(castError, { correlationId: 'c' }, res);
+    expect([res.code, res.body.error.code]).toEqual([404, 'NOT_FOUND']);
+  });
+});

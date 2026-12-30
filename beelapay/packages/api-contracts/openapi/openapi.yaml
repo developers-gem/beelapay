@@ -51,7 +51,65 @@ tags:
   - name: Admin Customers
   - name: Admin Approvals
   - name: Admin Reconciliation
+  - name: Cards
+  - name: Savings
+  - name: Admin Cards
+  - name: Website
 paths:
+  /enquiries:
+    post:
+      tags: [Website]
+      summary: Send a message from the public website's contact form
+      x-status: implemented
+      description: >
+        No sign-in. Limited to 5 messages per 10 minutes per network. An
+        email address or a phone number is required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, topic, message]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                phone: { type: string }
+                topic: { type: string, enum: [early_access, personal, business, support, other] }
+                message: { type: string, minLength: 10, maxLength: 2000 }
+      responses:
+        '201': { description: Message received }
+        '400': { description: Validation failed or too many messages }
+  /admin/enquiries:
+    get:
+      tags: [Website]
+      summary: List website enquiries, newest first (support, admin, super_admin)
+      x-status: implemented
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [new, handled] } }
+        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 200 } }
+      responses:
+        '200': { description: Enquiries }
+        '403': { description: Role not permitted }
+  /admin/enquiries/{id}:
+    patch:
+      tags: [Website]
+      summary: Mark a website enquiry as handled or new (support, admin, super_admin)
+      x-status: implemented
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [new, handled] }
+      responses:
+        '200': { description: Updated enquiry }
+        '404': { description: Enquiry not found }
   /health:
     get:
       tags: [Health]
@@ -119,7 +177,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthSession'
-        '400': { description: Incorrect/expired code, or attempt limit exceeded }
+        '400': { description: 'Incorrect/expired code, or attempt limit exceeded' }
 
   /auth/login:
     post:
@@ -140,7 +198,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuthSession'
         '401': { description: Invalid credentials }
-        '403': { description: Account locked, unverified, or not active }
+        '403': { description: 'Account locked, unverified, or not active' }
 
   /auth/refresh:
     post:
@@ -161,7 +219,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthTokens'
-        '401': { description: Refresh token invalid, expired, or already rotated (reuse detected — session family revoked) }
+        '401': { description: 'Refresh token invalid, expired, or already rotated (reuse detected — session family revoked)' }
 
   /auth/logout:
     post:
@@ -219,9 +277,17 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { pin: { type: string, pattern: '^\d{4,6}$' } } }
+            schema:
+              type: object
+              required: [pin]
+              properties:
+                pin: { type: string, pattern: '^\d{4,6}$' }
+                currentPin: { type: string, pattern: '^\d{4,6}$', description: 'Required to replace an existing PIN, unless resetCode is given' }
+                resetCode: { type: string, description: 'Code from POST /auth/otp/request with purpose pin_reset, for a forgotten PIN' }
       responses:
         '204': { description: PIN saved }
+        '400': { description: 'A PIN already exists and neither currentPin nor resetCode was supplied, or the code is wrong' }
+        '401': { description: currentPin is incorrect (code INCORRECT_PIN) }
 
   /auth/pin/verify:
     post:
@@ -358,7 +424,7 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: Raw file bytes }
-        '401': { description: Token missing, malformed, expired, or invalid }
+        '401': { description: 'Token missing, malformed, expired, or invalid' }
 
   /kyc/submit:
     post:
@@ -519,7 +585,7 @@ paths:
   /wallets/{id}/unfreeze:
     post:
       tags: [Wallet]
-      summary: Unfreeze a previously frozen wallet
+      summary: Unfreeze a wallet the customer froze themselves (403 for a freeze placed by an admin)
       x-status: implemented
       security: [{ bearerAuth: [] }]
       parameters:
@@ -570,7 +636,9 @@ paths:
         Posts a balanced two-leg entry through the Ledger Posting Service
         (M05). Requires an `Idempotency-Key` header; retrying the same key
         with the same request body returns the original result rather than
-        posting twice.
+        posting twice. Requires the transaction PIN; a transfer flagged by
+        compliance screening is refused with 409 and must be sent through
+        `/payments`, which supports review.
       x-status: implemented
       security: [{ bearerAuth: [] }]
       parameters:
@@ -588,15 +656,17 @@ paths:
           application/json:
             schema:
               type: object
+              required: [destinationWalletId, amountMinor, pin]
               properties:
-                toWalletId: { type: string }
+                destinationWalletId: { type: string }
                 amountMinor: { $ref: '#/components/schemas/MinorUnitsString' }
                 memo: { type: string }
+                pin: { type: string, pattern: '^\d{4,6}$' }
       responses:
         '201': { description: Transfer posted }
-        '400': { description: Insufficient funds, unbalanced posting, or currency mismatch }
+        '400': { description: 'Insufficient funds, unbalanced posting, or currency mismatch' }
         '403': { description: Caller lacks permission on the source wallet (e.g. shared-wallet permission not granted) }
-        '409': { description: Daily/monthly spending limit exceeded, or idempotency-key reused for a different request }
+        '409': { description: 'Daily/monthly spending limit exceeded, or idempotency-key reused for a different request' }
 
   /family:
     post:
@@ -660,7 +730,7 @@ paths:
             development/test sandboxes — in production the token is
             delivered to the invitee by SMS, never in the API response.
         '403': { description: Caller is not the family's master account holder }
-        '409': { description: Family has reached its attached-account limit, or phone is already a member }
+        '409': { description: 'Family has reached its attached-account limit, or phone is already a member' }
 
   /family/invitations/accept:
     post:
@@ -675,7 +745,7 @@ paths:
             schema: { type: object, properties: { token: { type: string } } }
       responses:
         '200': { description: '{ family, membership }' }
-        '400': { description: Invalid, expired, or already-used invitation token }
+        '400': { description: 'Invalid, expired, or already-used invitation token' }
 
   /family/{familyId}/members/{userId}:
     patch:
@@ -741,7 +811,7 @@ paths:
           required: true
           schema: { type: string, minLength: 3, maxLength: 3 }
       responses:
-        '200': { description: Rate record (mid-rate, source, as-of time) }
+        '200': { description: 'Rate record (mid-rate, source, as-of time)' }
         '409': { description: Stale-rate protection tripped — no fresh rate available }
 
   /fx/quotes:
@@ -776,7 +846,7 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: Quote locked }
-        '400': { description: Quote already expired, cancelled, or consumed }
+        '400': { description: 'Quote already expired, cancelled, or consumed' }
 
   /fx/quotes/{id}/convert:
     post:
@@ -987,10 +1057,19 @@ paths:
                 label: { type: string }
                 phone: { type: string, description: Required for type=internal }
                 accountRef: { type: string, description: Required for external types }
-                bankCode: { type: string, description: Required for type=bank_ssipss }
+                bankCode: { type: string, description: Required for type=bank_ssipss. A code from GET /beneficiaries/banks }
       responses:
         '201': { description: Beneficiary saved }
-        '400': { description: Cannot save yourself as a beneficiary, or missing type-specific fields }
+        '400': { description: 'Cannot save yourself as a beneficiary, or missing type-specific fields' }
+
+  /beneficiaries/banks:
+    get:
+      tags: [Beneficiaries]
+      summary: The banks money can be sent to
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Array of code and name }
 
   /beneficiaries/{id}:
     delete:
@@ -1005,7 +1084,7 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: Beneficiary removed }
-        '404': { description: Not found, or not owned by the caller }
+        '404': { description: 'Not found, or not owned by the caller' }
 
   /payments:
     post:
@@ -1035,13 +1114,13 @@ paths:
                 sourceWalletId: { type: string }
                 currency: { allOf: [{ $ref: '#/components/schemas/Currency' }], description: Required unless merchantPaymentRequestId resolves a fixed amount/currency itself }
                 amountMinor: { allOf: [{ $ref: '#/components/schemas/MinorUnitsString' }], description: Required unless merchantPaymentRequestId has a fixed amount }
-                destinationWalletId: { type: string, description: wallet_transfer, or p2p_transfer without a beneficiaryId }
+                destinationWalletId: { type: string, description: 'wallet_transfer, or p2p_transfer without a beneficiaryId' }
                 beneficiaryId: { type: string, description: p2p_transfer (internal beneficiary) or external_payout }
                 merchantPaymentRequestId: { type: string, description: 'type=merchant_payment (M08) — a QR-scanned or typed-reference dynamic payment request id, resolved first via GET /pay/resolve' }
                 memo: { type: string }
       responses:
         '201': { description: Payment created (status validated) }
-        '400': { description: Invalid destination, inactive currency, or beneficiary not found }
+        '400': { description: 'Invalid destination, inactive currency, or beneficiary not found' }
         '403': { description: Caller does not own/control the source wallet }
     get:
       tags: [Payments]
@@ -1055,6 +1134,24 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: Array of payments }
+
+  /payments/one-time-fee:
+    get:
+      tags: [Payments]
+      summary: What the caller's next payment will add as the one-time fee
+      description: >
+        `amountMinor` is "0" once the fee has been paid. Payments and receipts
+        also carry `oneTimeFeeMinor`, `providerChargeMinor` (what the bank or
+        mobile-money provider itself charges) and `totalMinor` (all three added up).
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: currency
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: The currency and fee in minor units }
 
   /payments/{id}:
     get:
@@ -1102,7 +1199,7 @@ paths:
         '200': { description: Payment authorized/executed (see body for resulting status) }
         '401': { description: Wrong PIN }
         '403': { description: PIN locked out }
-        '409': { description: Payment is not in a confirmable state, or a spending limit was exceeded }
+        '409': { description: 'Payment is not in a confirmable state, or a spending limit was exceeded' }
 
   /payments/{id}/receipt:
     get:
@@ -1116,7 +1213,7 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200': { description: Receipt (receiptNumber, amounts, parties, settledAt) }
+        '200': { description: 'Receipt (receiptNumber, amounts, parties, settledAt)' }
         '409': { description: Payment has not reached SETTLED yet }
 
   /webhooks/payments/{provider}:
@@ -1167,7 +1264,7 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: Notification marked read }
-        '404': { description: Not found, or not owned by the caller }
+        '404': { description: 'Not found, or not owned by the caller' }
 
   /admin/payments:
     get:
@@ -1221,7 +1318,7 @@ paths:
                 decision: { type: string, enum: [approve, reject] }
                 note: { type: string }
       responses:
-        '200': { description: Payment moved to authorized/executed, or rejected }
+        '200': { description: 'Payment moved to authorized/executed, or rejected' }
         '409': { description: Payment is not UNDER_REVIEW }
 
   /admin/payments/{id}/reverse:
@@ -1275,7 +1372,7 @@ paths:
                 reason: { type: string }
       responses:
         '202': { description: Pending ApprovalRequest filed }
-        '409': { description: Payment is not SETTLED, or refund amount exceeds the original }
+        '409': { description: 'Payment is not SETTLED, or refund amount exceeds the original' }
 
   /admin/payments/{id}/manual-resolve:
     post:
@@ -1350,6 +1447,51 @@ paths:
         '200': { description: Dead letter updated }
         '409': { description: Dead letter already resolved/discarded }
 
+  /admin/settings:
+    get:
+      tags: [Admin Payments]
+      summary: Card price, savings interest and the bank list
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 'Current settings, next month''s interest and whether the banks are still samples' }
+    patch:
+      tags: [Admin Payments]
+      summary: Change any of them (finance_operator/admin/super_admin only). A new interest rate starts next month
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cardPriceMinor:
+                  type: object
+                  properties:
+                    SSP: { $ref: '#/components/schemas/MinorUnitsString' }
+                    USD: { $ref: '#/components/schemas/MinorUnitsString' }
+                savingsInterestBps:
+                  type: object
+                  description: Yearly, in hundredths of a percent
+                  properties:
+                    SSP: { type: integer, minimum: 0, maximum: 2000 }
+                    USD: { type: integer, minimum: 0, maximum: 2000 }
+                banks:
+                  type: array
+                  description: Replaces the whole list
+                  items:
+                    type: object
+                    required: [code, name]
+                    properties:
+                      code: { type: string, pattern: '^[A-Z0-9_-]{2,20}$' }
+                      name: { type: string }
+                      active: { type: boolean, default: true }
+      responses:
+        '200': { description: Settings saved }
+        '403': { description: Caller lacks a finance_operator/admin/super_admin role }
+
   /admin/payment-providers:
     get:
       tags: [Admin Payments]
@@ -1357,7 +1499,7 @@ paths:
       x-status: implemented
       security: [{ bearerAuth: [] }]
       responses:
-        '200': { description: Array of per-provider configs (mode, delayMs) }
+        '200': { description: 'Array of per-provider configs (mode, delayMs, chargeMinor, chargeIsSample)' }
 
   /admin/payment-providers/{provider}:
     patch:
@@ -1381,6 +1523,12 @@ paths:
                   type: string
                   enum: [success, failure, timeout, delayed, duplicate_callback, invalid_callback, outage]
                 delayMs: { type: integer }
+                chargeMinor:
+                  type: object
+                  description: What the provider charges per payout. The customer pays it on top of the amount.
+                  properties:
+                    SSP: { $ref: '#/components/schemas/MinorUnitsString' }
+                    USD: { $ref: '#/components/schemas/MinorUnitsString' }
       responses:
         '200': { description: Provider config updated }
         '400': { description: Unknown provider name }
@@ -1405,7 +1553,7 @@ paths:
                 phone: { type: string }
                 address: { type: string }
       responses:
-        '201': { description: Merchant created (status pending_approval, kybStatus not_submitted) }
+        '201': { description: 'Merchant created (status pending_approval, kybStatus not_submitted)' }
     get:
       tags: [Merchants]
       summary: List the caller's own merchant businesses
@@ -1540,7 +1688,7 @@ paths:
                 amountMinor: { $ref: '#/components/schemas/MinorUnitsString' }
                 memo: { type: string }
       responses:
-        '201': { description: Payment request created (status active, unique reference) }
+        '201': { description: 'Payment request created (status active, unique reference)' }
         '409': { description: Merchant account is not active }
     get:
       tags: [Merchants]
@@ -1884,7 +2032,7 @@ paths:
       x-status: implemented
       security: [{ bearerAuth: [] }]
       responses:
-        '200': { description: Dashboard metrics object (customers, wallets, kyc, transactions, merchants, riskAlerts) }
+        '200': { description: 'Dashboard metrics object (customers, wallets, kyc, transactions, merchants, riskAlerts)' }
         '403': { description: Caller lacks an admin-portal viewer role }
 
   /admin/customers:
@@ -1945,7 +2093,7 @@ paths:
         - { in: query, name: limit, required: false, schema: { type: integer } }
         - { in: query, name: before, required: false, schema: { type: integer } }
       responses:
-        '200': { description: Array of audit events (user, role, action, timestamp, ipAddress, entity, previous/new values, approval details) }
+        '200': { description: 'Array of audit events (user, role, action, timestamp, ipAddress, entity, previous/new values, approval details)' }
 
   /admin/approvals:
     get:
@@ -1994,8 +2142,8 @@ paths:
                 decision: { type: string, enum: [approve, reject] }
                 reason: { type: string }
       responses:
-        '200': { description: Decided ApprovalRequest (status approved/rejected, with resultSummary on approval) }
-        '403': { description: Caller is the request's own maker, or lacks a finance_approver/admin/super_admin role }
+        '200': { description: 'Decided ApprovalRequest (status approved/rejected, with resultSummary on approval)' }
+        '403': { description: 'Caller is the request''s own maker, or lacks a finance_approver/admin/super_admin role' }
 
   /admin/approvals/{id}/cancel:
     post:
@@ -2041,7 +2189,7 @@ paths:
                   type: string
                   description: Raw CSV text; header columns reference,amount,currency,date[,description]
       responses:
-        '201': { description: ReconciliationBatch created, with per-status row counts }
+        '201': { description: 'ReconciliationBatch created, with per-status row counts' }
         '409': { description: 'Duplicate whole-batch import (same checksum as a prior batch)' }
     get:
       tags: [Admin Reconciliation]
@@ -2132,7 +2280,7 @@ paths:
                 paymentId: { type: string, description: Required in practice for manual_match }
       responses:
         '200': { description: Resolved ReconciliationRecord }
-        '409': { description: Record already matched, resolved, or duplicate-processed }
+        '409': { description: 'Record already matched, resolved, or duplicate-processed' }
 
   /admin/reconciliation/reports:
     get:
@@ -2161,6 +2309,335 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         '200': { description: 'Array of wallets where matches === false, with recomputed/cached balances' }
+
+  /cards:
+    get:
+      tags: [Cards]
+      summary: The caller's cards, and the family's cards for its master
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Array of cards. Only the last four digits are ever returned }
+    post:
+      tags: [Cards]
+      summary: Order a card (needs an approved identity check and the PIN)
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, sourceId, currency, pin]
+              properties:
+                type: { type: string, enum: [anaya, personal, entrepreneurs, family] }
+                sourceId: { type: string }
+                currency: { type: string }
+                priceMinor: { type: string, description: The price the customer was shown. Required unless cards are free }
+                pin: { type: string, pattern: '^[0-9]{4,6}$' }
+      responses:
+        '201': { description: 'Card ordered, not yet activated' }
+        '409': { description: 'Identity not approved, there is already an open card for this source and currency, the price has changed, or there is not enough money to pay it' }
+
+  /cards/products:
+    get:
+      tags: [Cards]
+      summary: The four cards and what each could spend from for this caller
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 'Products, identity status, the card price and the one-time fee still due' }
+
+  /cards/{id}/payments:
+    get:
+      tags: [Cards]
+      summary: Purchases made with a card, including declined ones
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Array of payments }
+
+  /cards/{id}/activate:
+    post:
+      tags: [Cards]
+      summary: Turn a new card on
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pin]
+              properties:
+                pin: { type: string, pattern: '^[0-9]{4,6}$' }
+      responses:
+        '200': { description: Card active }
+        '409': { description: Card is not waiting to be activated }
+
+  /cards/{id}/freeze:
+    post:
+      tags: [Cards]
+      summary: Freeze a card (holder or the family's master; no PIN)
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Card frozen }
+
+  /cards/{id}/unfreeze:
+    post:
+      tags: [Cards]
+      summary: Unfreeze a card
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Card active }
+        '403': { description: Frozen by staff or by the family master }
+
+  /cards/{id}/close:
+    post:
+      tags: [Cards]
+      summary: Close a card for good
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, enum: [lost, stolen, not_needed] }
+      responses:
+        '200': { description: Card closed }
+
+  /cards/{id}/limits:
+    patch:
+      tags: [Cards]
+      summary: Set the card's daily and monthly limits (holder only)
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dailyLimitMinor, monthlyLimitMinor, pin]
+              properties:
+                dailyLimitMinor: { $ref: '#/components/schemas/MinorUnitsString' }
+                monthlyLimitMinor: { $ref: '#/components/schemas/MinorUnitsString' }
+                pin: { type: string, pattern: '^[0-9]{4,6}$' }
+      responses:
+        '200': { description: Limits saved }
+
+  /webhooks/cards:
+    post:
+      tags: [Cards]
+      summary: Signed purchase and refund messages from the card issuer (X-Issuer-Signature)
+      x-status: implemented
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, eventId, cardToken, amountMinor, currency]
+              properties:
+                type: { type: string, enum: [purchase, refund] }
+                eventId: { type: string }
+                purchaseEventId: { type: string }
+                cardToken: { type: string }
+                amountMinor: { $ref: '#/components/schemas/MinorUnitsString' }
+                currency: { type: string }
+                merchantName: { type: string }
+      responses:
+        '200': { description: 'The decision, approved or declined, with a reason' }
+        '401': { description: Bad signature }
+
+  /savings:
+    get:
+      tags: [Savings]
+      summary: The caller's savings for children
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Array of savings goals }
+    post:
+      tags: [Savings]
+      summary: Open savings for a child
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [childName, goalName, currency]
+              properties:
+                childName: { type: string }
+                goalName: { type: string }
+                targetMinor: { $ref: '#/components/schemas/MinorUnitsString' }
+                targetDate: { type: string, format: date }
+                currency: { type: string }
+      responses:
+        '201': { description: Savings opened }
+        '409': { description: Ten goals are already open }
+
+  /savings/{id}:
+    patch:
+      tags: [Savings]
+      summary: Change the name, goal, target or date
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                childName: { type: string }
+                goalName: { type: string }
+                targetMinor: { $ref: '#/components/schemas/MinorUnitsString' }
+                targetDate: { type: string, format: date }
+      responses:
+        '200': { description: Savings updated }
+
+  /savings/{id}/automatic:
+    put:
+      tags: [Savings]
+      summary: Start or change automatic monthly saving, from the caller's own wallet
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceWalletId, amountMinor, dayOfMonth, pin]
+              properties:
+                sourceWalletId: { type: string }
+                amountMinor: { $ref: '#/components/schemas/MinorUnitsString' }
+                dayOfMonth: { type: integer, minimum: 1, maximum: 31 }
+                pin: { type: string, pattern: '^[0-9]{4,6}$' }
+      responses:
+        '200': { description: 'The savings goal, with its automatic saving' }
+        '400': { description: 'The wallet holds another currency, or the amount is over its daily limit' }
+    delete:
+      tags: [Savings]
+      summary: Stop automatic saving. No PIN needed
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'The savings goal, without automatic saving' }
+
+  /savings/{id}/deposits:
+    post:
+      tags: [Savings]
+      summary: Add money from one of the caller's wallets
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }, { in: header, name: Idempotency-Key, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceWalletId, amountMinor, pin]
+              properties:
+                sourceWalletId: { type: string }
+                amountMinor: { $ref: '#/components/schemas/MinorUnitsString' }
+                pin: { type: string, pattern: '^[0-9]{4,6}$' }
+      responses:
+        '201': { description: Money added }
+
+  /savings/{id}/withdrawals:
+    post:
+      tags: [Savings]
+      summary: Take money out, to the caller's own wallet only
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }, { in: header, name: Idempotency-Key, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMinor, pin]
+              properties:
+                amountMinor: { $ref: '#/components/schemas/MinorUnitsString' }
+                pin: { type: string, pattern: '^[0-9]{4,6}$' }
+      responses:
+        '201': { description: Money moved }
+
+  /admin/cards:
+    get:
+      tags: [Admin Cards]
+      summary: List every card
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: query, name: type, schema: { type: string } }, { in: query, name: status, schema: { type: string } }]
+      responses:
+        '200': { description: Array of cards }
+
+  /admin/cards/{id}/status:
+    post:
+      tags: [Admin Cards]
+      summary: Freeze, unfreeze or close a card (support/admin/super_admin only)
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [freeze, unfreeze, close] }
+                reason: { type: string, enum: [lost, stolen, not_needed] }
+      responses:
+        '200': { description: Card updated }
+
+  /admin/cards/{id}/test-purchase:
+    post:
+      tags: [Admin Cards]
+      summary: Make a sandbox purchase (finance_operator/admin/super_admin only; refused in production)
+      x-status: implemented
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMinor, merchantName]
+              properties:
+                amountMinor: { $ref: '#/components/schemas/MinorUnitsString' }
+                merchantName: { type: string }
+      responses:
+        '200': { description: The decision }
+        '403': { description: Not available in production }
 
 components:
   securitySchemes:

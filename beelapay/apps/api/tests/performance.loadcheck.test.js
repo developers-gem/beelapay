@@ -84,6 +84,7 @@ vi.mock('../src/models/wallet.model.js', () => ({
     create: (data) => walletStore.create(data),
   },
 }));
+vi.mock('../src/models/platformSettings.model.js', async () => ({ PlatformSettings: (await import('./helpers/fakeCollection.js')).createFakeCollection() }));
 vi.mock('../src/models/family.model.js', () => ({
   Family: {
     findOne: (filter) => familyStore.findOne(filter),
@@ -129,6 +130,7 @@ async function registerAndVerify() {
   // test-mode backdoor the rest of the suite uses, not a production path.
   await request(app).post('/api/v1/auth/otp/verify').send({ phone, code: registerRes.body.devCode, purpose: 'registration' });
   const login = await request(app).post('/api/v1/auth/login').send({ phone, password });
+  await request(app).post('/api/v1/auth/pin').set('Authorization', `Bearer ${login.body.accessToken}`).send({ pin: '1234' });
   return { phone, accessToken: login.body.accessToken };
 }
 
@@ -205,7 +207,7 @@ describe('Performance / concurrency smoke pass (production-readiness audit)', ()
           .post(`/api/v1/wallets/${walletA.id}/transfers`)
           .set('Authorization', `Bearer ${owner.accessToken}`)
           .set('Idempotency-Key', randomUUID())
-          .send({ destinationWalletId: walletB.id, amountMinor: String(perTransfer), memo: 'load test' }),
+          .send({ destinationWalletId: walletB.id, amountMinor: String(perTransfer), memo: 'load test', pin: '1234' }),
       ),
     );
     const elapsedMs = Date.now() - start;

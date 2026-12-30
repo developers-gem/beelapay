@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:uuid/uuid.dart';
 import '../storage/secure_token_storage.dart';
+import 'network_exception.dart';
 
 /// Shared Dio client used by every feature module. Mirrors
 /// apps/web/src/api/client.js: attaches a correlation id to every request
@@ -42,7 +43,9 @@ class ApiClient {
           handler.next(options);
         },
         onError: (error, handler) async {
-          if (error.response?.statusCode == 401 && !_isRetry(error.requestOptions)) {
+          // Refreshing and replaying a mistyped PIN would burn a second attempt
+          // and then sign the person out.
+          if (error.response?.statusCode == 401 && !isIncorrectPin(error) && !_isRetry(error.requestOptions)) {
             try {
               final newAccessToken = await _refreshAccessToken();
               final retryOptions = error.requestOptions..headers['Authorization'] = 'Bearer $newAccessToken';

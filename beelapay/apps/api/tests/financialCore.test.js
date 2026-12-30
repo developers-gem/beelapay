@@ -101,6 +101,7 @@ vi.mock('../src/models/wallet.model.js', () => ({
     create: (data) => walletStore.create(data),
   },
 }));
+vi.mock('../src/models/platformSettings.model.js', async () => ({ PlatformSettings: (await import('./helpers/fakeCollection.js')).createFakeCollection() }));
 vi.mock('../src/models/family.model.js', () => ({
   Family: {
     findOne: (filter) => familyStore.findOne(filter),
@@ -166,6 +167,8 @@ beforeEach(async () => {
 });
 
 function tokenForRole(sub, roles) {
+  // requireAuth checks the live account, so staff need a record, not just a token.
+  if (!userStore._store.has(sub)) userStore._store.set(sub, { id: sub, _id: sub, phone: '+0000000000', roles, status: 'active' });
   return jwt.sign({ sub, phone: '+0000000000', roles, status: 'active' }, env.JWT_ACCESS_SECRET, { expiresIn: '15m' });
 }
 
@@ -178,6 +181,7 @@ async function registerAndVerify() {
   const verifyRes = await request(app)
     .post('/api/v1/auth/otp/verify')
     .send({ phone, code: registerRes.body.devCode, purpose: 'registration' });
+  await request(app).post('/api/v1/auth/pin').set('Authorization', `Bearer ${verifyRes.body.accessToken}`).send({ pin: '1234' });
   return { ...verifyRes.body, phone, userId: verifyRes.body.profile?.id };
 }
 
@@ -273,7 +277,7 @@ describe('Wallet management (Module M04)', () => {
       .post(`/api/v1/wallets/${walletA.id}/transfers`)
       .set('Authorization', `Bearer ${accessToken}`)
       .set('Idempotency-Key', randomUUID())
-      .send({ destinationWalletId: walletB.id, amountMinor: '1000' });
+      .send({ destinationWalletId: walletB.id, amountMinor: '1000', pin: '1234' });
     expect(blockedTransfer.status).toBe(409);
 
     const unfreeze = await request(app).post(`/api/v1/wallets/${walletA.id}/unfreeze`).set('Authorization', `Bearer ${accessToken}`);
@@ -293,14 +297,14 @@ describe('Wallet management (Module M04)', () => {
       .post(`/api/v1/wallets/${walletA.id}/transfers`)
       .set('Authorization', `Bearer ${owner.accessToken}`)
       .set('Idempotency-Key', idempotencyKey)
-      .send({ destinationWalletId: walletB.id, amountMinor: '10000' });
+      .send({ destinationWalletId: walletB.id, amountMinor: '10000', pin: '1234' });
     expect(first.status).toBe(201);
 
     const retry = await request(app)
       .post(`/api/v1/wallets/${walletA.id}/transfers`)
       .set('Authorization', `Bearer ${owner.accessToken}`)
       .set('Idempotency-Key', idempotencyKey)
-      .send({ destinationWalletId: walletB.id, amountMinor: '10000' });
+      .send({ destinationWalletId: walletB.id, amountMinor: '10000', pin: '1234' });
     expect(retry.status).toBe(201);
     expect(retry.body.transactionId).toBe(first.body.transactionId);
 
@@ -313,7 +317,7 @@ describe('Wallet management (Module M04)', () => {
       .post(`/api/v1/wallets/${walletA.id}/transfers`)
       .set('Authorization', `Bearer ${owner.accessToken}`)
       .set('Idempotency-Key', randomUUID())
-      .send({ destinationWalletId: walletB.id, amountMinor: '100000' });
+      .send({ destinationWalletId: walletB.id, amountMinor: '100000', pin: '1234' });
     expect(insufficient.status).toBe(400);
     expect(insufficient.body.error.code).toBe('INSUFFICIENT_FUNDS');
   });
@@ -330,7 +334,7 @@ describe('Wallet management (Module M04)', () => {
       .post(`/api/v1/wallets/${walletA.id}/transfers`)
       .set('Authorization', `Bearer ${owner.accessToken}`)
       .set('Idempotency-Key', randomUUID())
-      .send({ destinationWalletId: walletB.id, amountMinor: '600000000' });
+      .send({ destinationWalletId: walletB.id, amountMinor: '600000000', pin: '1234' });
     expect(overLimit.status).toBe(409);
     expect(overLimit.body.error.details.code).toBe('DAILY_LIMIT_EXCEEDED');
   });
@@ -346,7 +350,7 @@ describe('Wallet management (Module M04)', () => {
       .post(`/api/v1/wallets/${walletA.id}/transfers`)
       .set('Authorization', `Bearer ${owner.accessToken}`)
       .set('Idempotency-Key', randomUUID())
-      .send({ destinationWalletId: walletB.id, amountMinor: '500' });
+      .send({ destinationWalletId: walletB.id, amountMinor: '500', pin: '1234' });
 
     const history = await request(app).get(`/api/v1/wallets/${walletA.id}/transactions`).set('Authorization', `Bearer ${owner.accessToken}`);
     expect(history.status).toBe(200);
@@ -490,7 +494,7 @@ describe('Family & relationship management (Module M03)', () => {
       .post(`/api/v1/wallets/${sharedWalletId}/transfers`)
       .set('Authorization', `Bearer ${attached.accessToken}`)
       .set('Idempotency-Key', randomUUID())
-      .send({ destinationWalletId: outsiderWallet.id, amountMinor: '100' });
+      .send({ destinationWalletId: outsiderWallet.id, amountMinor: '100', pin: '1234' });
     expect(forbidden.status).toBe(403);
 
     // Master grants initiate_transaction permission.
@@ -504,7 +508,7 @@ describe('Family & relationship management (Module M03)', () => {
       .post(`/api/v1/wallets/${sharedWalletId}/transfers`)
       .set('Authorization', `Bearer ${attached.accessToken}`)
       .set('Idempotency-Key', randomUUID())
-      .send({ destinationWalletId: outsiderWallet.id, amountMinor: '100' });
+      .send({ destinationWalletId: outsiderWallet.id, amountMinor: '100', pin: '1234' });
     expect(allowed.status).toBe(201);
 
     // Master revokes it via an account restriction (status: 'suspended' on the membership).
@@ -517,7 +521,7 @@ describe('Family & relationship management (Module M03)', () => {
       .post(`/api/v1/wallets/${sharedWalletId}/transfers`)
       .set('Authorization', `Bearer ${attached.accessToken}`)
       .set('Idempotency-Key', randomUUID())
-      .send({ destinationWalletId: outsiderWallet.id, amountMinor: '100' });
+      .send({ destinationWalletId: outsiderWallet.id, amountMinor: '100', pin: '1234' });
     expect(blockedAfterSuspension.status).toBe(403);
   });
 });
@@ -588,7 +592,7 @@ describe('Admin ledger inspection (read-only) and controlled operations', () => 
       .post(`/api/v1/wallets/${walletA.id}/transfers`)
       .set('Authorization', `Bearer ${owner.accessToken}`)
       .set('Idempotency-Key', randomUUID())
-      .send({ destinationWalletId: walletB.id, amountMinor: '10000' });
+      .send({ destinationWalletId: walletB.id, amountMinor: '10000', pin: '1234' });
     expect(transfer.status).toBe(201);
 
     const financeToken = tokenForRole('finance-op-1', ['finance_operator']);

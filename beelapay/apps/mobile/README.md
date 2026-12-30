@@ -17,11 +17,13 @@ Flutter/Dart customer mobile app (Android + iOS). Feature-based architecture, Ri
 - Push notification abstraction (`PushNotificationService` interface + a Firebase-backed implementation) — not wired to a real Firebase project (no credentials exist yet; see root README).
 - Theme (`BeelapayTheme`) hand-mirroring the web app's Tailwind design tokens.
 
-## ⚠️ Verification status — read before assuming this runs
+## Verification status
 
-**The Flutter SDK is not installed in the sandbox this was built in**, so `flutter pub get`, `flutter analyze`, `flutter test` and `flutter run` have **not** been executed or verified here. The code is written to the current stable Flutter/Dart API surface (null-safety, Flutter 3.22+, Riverpod 2.6, go_router 14), but it must be verified on a machine with the Flutter SDK before being treated as working. This is the one foundation in this repository that could not be build-verified in this environment — treat it as reviewed-but-unverified code, not tested code.
+With Flutter 3.50.4, `dart analyze` reports no errors or warnings (style hints only), `flutter test` passes, and both the debug and release Android APKs build (arm64). **Not verified:** running on a device or emulator, `integration_test/`, and the iPhone app: its Xcode project is ready, but compiling it needs a Mac. See `ios/README.md`.
 
-## Local development (once verified on a machine with Flutter installed)
+## Local development
+
+Requires Flutter 3.50 or newer (the Android project uses AGP 9 / Gradle 9.5 / Kotlin 2.4) and JDK 17+. `pubspec.lock` is committed so everyone builds with the same package versions.
 
 ```bash
 flutter pub get
@@ -41,4 +43,3 @@ flutter test
 - Firebase project (push notifications) is not created; `firebase_messaging`/`firebase_core` are dependencies but have no real project config.
 - Environment-variable injection strategy (`--dart-define` vs. a config package) is not finalized.
 - Consent management (brief item 13) has no mobile screen yet — only the web app exposes it in this phase.
-- `image_picker` (new dependency for KYC document upload) has not been run through `flutter pub get`/platform permission setup (camera/photo-library usage strings in `Info.plist`/`AndroidManifest.xml`) — flagged as part of the same unverified-mobile-build limitation above, not a separate gap.

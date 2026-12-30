@@ -1,30 +1,30 @@
-# Beelapay API — multi-stage Dockerfile
-# Build context must be the monorepo root, e.g.:
+# BeelaPay API. Build from the repository root:
 #   docker build -f apps/api/Dockerfile -t beelapay-api .
 
-FROM node:20-alpine AS base
+FROM node:22-alpine
 WORKDIR /repo
 
-# Install workspace dependencies (api + its workspace deps only, via npm
-# workspaces filtering would be ideal in a larger repo; foundations-phase
-# simplicity: install the whole workspace).
-COPY package.json package-lock.json* ./
-COPY apps/api/package.json apps/api/package.json
-COPY packages/shared/package.json packages/shared/package.json
-COPY packages/api-contracts/package.json packages/api-contracts/package.json
-COPY packages/financial-core/package.json packages/financial-core/package.json
-RUN npm install --omit=dev --workspaces --if-present
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY apps/website/package.json apps/website/
+COPY packages/shared/package.json packages/shared/
+COPY packages/api-contracts/package.json packages/api-contracts/
+COPY packages/financial-core/package.json packages/financial-core/
+RUN npm ci --omit=dev --workspace=apps/api --workspace=packages/api-contracts --workspace=packages/financial-core
 
-FROM base AS runtime
-WORKDIR /repo
 COPY packages/ packages/
 COPY apps/api/ apps/api/
 
 ENV NODE_ENV=production
+# Identity documents. Mount a volume here, or they are lost when the container is replaced.
+ENV DOCUMENT_STORAGE_ROOT=/data/documents
+RUN mkdir -p /data/documents && chown -R node:node /data
+USER node
+
 WORKDIR /repo/apps/api
 EXPOSE 4000
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://localhost:4000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=4 \
+  CMD node -e "fetch('http://127.0.0.1:4000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "src/server.js"]

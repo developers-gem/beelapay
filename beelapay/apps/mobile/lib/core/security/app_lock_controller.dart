@@ -53,7 +53,7 @@ class AppLockController extends StateNotifier<AppLockState> {
     if (!prefs.biometricEnabled) return false;
     final biometrics = _ref.read(biometricServiceProvider);
     if (!await biometrics.isSupported()) return false;
-    final ok = await biometrics.authenticate(reason: 'Unlock Beelapay');
+    final ok = await biometrics.authenticate(reason: 'Unlock BeelaPay');
     if (ok) {
       state = AppLockState.unlocked;
       await prefs.touchLastActive();

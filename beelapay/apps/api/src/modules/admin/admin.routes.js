@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  platformSettingsRequestSchema,
   kycDecisionRequestSchema,
   accountStatusRequestSchema,
   freezeWalletRequestSchema,
@@ -14,6 +15,11 @@ import {
   merchantKybDecisionRequestSchema,
   merchantStatusRequestSchema,
   refundRequestDecisionSchema,
+  enquiryListQuerySchema,
+  enquiryUpdateSchema,
+  cardListQuerySchema,
+  adminCardStatusRequestSchema,
+  cardTestPurchaseRequestSchema,
 } from '@beelapay/api-contracts/schemas';
 import { validate } from '../../middleware/validate.js';
 import { requireAuth } from '../../middleware/auth.js';
@@ -38,6 +44,10 @@ import * as refundRequestService from '../merchants/refundRequest.service.js';
 import * as smsAdminService from '../../services/sms/smsAdmin.service.js';
 import * as ussdAdminService from '../ussd/ussdAdmin.service.js';
 import * as customerAdminService from './customerAdmin.service.js';
+import * as cardService from '../cards/card.service.js';
+import { simulatePurchase } from '../cards/cardPurchase.service.js';
+import * as settingsService from '../settings/settings.service.js';
+import * as enquiryService from '../enquiries/enquiry.service.js';
 import * as reconciliationService from '../reconciliation/reconciliation.service.js';
 
 function ctxFrom(req) {
@@ -145,6 +155,33 @@ adminRouter.get(
     try {
       const events = await customerAdminService.listAuditEvents(req.query);
       res.status(200).json({ events });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Messages from the public website's contact form.
+adminRouter.get(
+  '/enquiries',
+  requireRole(...ACCOUNT_STATUS_MANAGER_ROLES),
+  validate(enquiryListQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      res.status(200).json({ enquiries: await enquiryService.listEnquiries(req.query) });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+adminRouter.patch(
+  '/enquiries/:id',
+  requireRole(...ACCOUNT_STATUS_MANAGER_ROLES),
+  validate(enquiryUpdateSchema),
+  async (req, res, next) => {
+    try {
+      res.status(200).json(await enquiryService.setEnquiryStatus(req.params.id, req.body.status, ctxFrom(req)));
     } catch (err) {
       next(err);
     }
@@ -537,6 +574,47 @@ adminRouter.post(
     }
   },
 );
+
+// BeelaPay Cards. Freezing is open to support staff too: a customer reporting a lost card should not have to wait.
+adminRouter.get('/cards', requireRole(...LEDGER_VIEWER_ROLES, ...ACCOUNT_STATUS_MANAGER_ROLES), validate(cardListQuerySchema, 'query'), async (req, res, next) => {
+  try {
+    res.status(200).json({ cards: await cardService.adminListCards(req.query) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/cards/:id/status', requireRole(...ACCOUNT_STATUS_MANAGER_ROLES), validate(adminCardStatusRequestSchema), async (req, res, next) => {
+  try {
+    res.status(200).json(await cardService.adminSetCardStatus(req.params.id, req.body, ctxFrom(req)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/cards/:id/test-purchase', requireRole(...FINANCE_OPERATOR_ROLES), validate(cardTestPurchaseRequestSchema), async (req, res, next) => {
+  try {
+    res.status(200).json(await simulatePurchase(req.params.id, req.body, ctxFrom(req)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.get('/settings', requireRole(...LEDGER_VIEWER_ROLES), async (req, res, next) => {
+  try {
+    res.status(200).json(await settingsService.getSettings());
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/settings', requireRole(...FINANCE_OPERATOR_ROLES), validate(platformSettingsRequestSchema), async (req, res, next) => {
+  try {
+    res.status(200).json(await settingsService.updateSettings(req.body, { actor: req.user, correlationId: req.correlationId }));
+  } catch (err) {
+    next(err);
+  }
+});
 
 adminRouter.get('/payment-providers', requireRole(...LEDGER_VIEWER_ROLES), async (req, res, next) => {
   try {

@@ -58,7 +58,7 @@ export function MerchantSettingsPage() {
         </dl>
         <p className="mt-4 text-xs text-ink-400">
           To change your business details, use the Business profile page. For an account closure or an additional
-          settlement currency, contact Beelapay support with your merchant ID above.
+          settlement currency, contact BeelaPay support with your merchant ID above.
         </p>
       </div>
 

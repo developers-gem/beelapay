@@ -46,7 +46,11 @@ apiClient.interceptors.response.use(
   async (error) => {
     const original = error.config;
 
-    if (error.response?.status === 401 && !original?._retry) {
+    // A mistyped PIN is also a 401, but the session is fine: refreshing and
+    // replaying it would burn a second PIN attempt.
+    const isIncorrectPin = error.response?.data?.error?.code === 'INCORRECT_PIN';
+
+    if (error.response?.status === 401 && !isIncorrectPin && !original?._retry) {
       original._retry = true;
       try {
         refreshPromise = refreshPromise || refreshAccessToken();

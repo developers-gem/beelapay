@@ -47,6 +47,12 @@ export const passwordResetLimiter = makeLimiter({
   message: 'Too many password reset requests. Please wait a minute and try again.',
 });
 
+export const enquiryLimiter = makeLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 5,
+  message: 'Too many messages from this network. Please wait a few minutes and try again.',
+});
+
 // SECURITY HARDENING (QA/security audit): before this, only OTP request,
 // login and password-reset had any throttling — every other endpoint
 // (refresh, PIN verify, payment initiation, admin reads, etc.) had no
@@ -65,4 +71,4 @@ export const generalApiLimiter = makeLimiter({
   message: 'Too many requests from this network. Please wait a minute and try again.',
 });
 
-export default { otpRequestLimiter, loginLimiter, passwordResetLimiter, generalApiLimiter };
+export default { otpRequestLimiter, loginLimiter, passwordResetLimiter, enquiryLimiter, generalApiLimiter };
